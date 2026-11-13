@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# fake qm — VM stand-in for offline tests, faithful to the shapes qm.sh relies
+# on. The "guest" is the local filesystem. Id convention: 2xx ids are VMs.
+#
+#   qm status VMID            running for 2xx, error otherwise
+#   qm guest exec VMID -- argv...
+#                             runs argv locally, answers with one JSON object:
+#                             exited/exit-code plus base64 out-data/err-data —
+#                             exactly the real thing's shape; qm itself exits 0
+#                             whenever the JSON answer was produced
+#   qm filemap VMID SRC DST   copies SRC to DST (the guest agent's file write)
+#
+# FAKE_QM_NOAGENT=1 makes guest exec answer like a VM with the agent off:
+# error on stderr, nothing on stdout, qm exits 1.
+case ${1:-} in
+    status)
+        case ${2:-} in
+            2[0-9][0-9]) echo 'status running'; exit 0 ;;
+            *)           printf 'VM %s does not exist\n' "${2:-}" >&2; exit 1 ;;
+        esac
+        ;;
+    guest)
+        [ "${2:-}" = exec ] || { printf 'fake qm: unexpected: %s\n' "$*" >&2; exit 1; }
+        shift 2
+        if [ "${FAKE_QM_NOAGENT:-0}" = 1 ]; then
+            printf 'QEMU guest agent is not enabled\n' >&2
+            exit 1
+        fi
+        vmid=${1:-}; shift
+        [ "${1:-}" = -- ] || { printf 'fake qm: expected --\n' >&2; exit 2; }
+        shift
+        out=$(mktemp) err=$(mktemp)
+        "$@" >"$out" 2>"$err"
+        rc=$?
+        printf '{"exited":true,"exit-code":%s,"out-data":"%s","err-data":"%s"}\n' \
+            "$rc" "$(base64 < "$out" | tr -d '\n')" "$(base64 < "$err" | tr -d '\n')"
+        rm -f "$out" "$err"
+        exit 0
+        ;;
+    filemap)
+        [ $# -eq 4 ] || { printf 'fake qm filemap: need VMID SRC DST\n' >&2; exit 1; }
+        cp -- "$3" "$4"
+        exit $?
+        ;;
+    *)
+        printf 'fake qm: unexpected args: %s\n' "$*" >&2
+        exit 127
+        ;;
+esac

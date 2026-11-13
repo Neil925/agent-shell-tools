@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# fake pct — container stand-in for offline tests. The "guest" is the local
+# filesystem. Id convention: 1xx ids are containers, everything else is not.
+# FAKE_PCT_FAIL=1 makes exec print to stderr and exit 3 (JSON-free, like a
+# genuinely broken pct), for decoder/error-path tests.
+case ${1:-} in
+    status)
+        case ${2:-} in
+            1[0-9][0-9]) echo 'lxc RUNNING 103'; exit 0 ;;
+            *)           exit 1 ;;
+        esac
+        ;;
+    exec)
+        shift
+        vmid=${1:-}; shift
+        [ "${1:-}" = -- ] || { printf 'fake pct: expected --\n' >&2; exit 2; }
+        shift
+        if [ "${FAKE_PCT_FAIL:-0}" = 1 ]; then
+            printf 'pct exec failed: container is not running\n' >&2
+            exit 3
+        fi
+        "$@"
+        exit $?
+        ;;
+    *)
+        printf 'fake pct: unexpected args: %s\n' "$*" >&2
+        exit 127
+        ;;
+esac

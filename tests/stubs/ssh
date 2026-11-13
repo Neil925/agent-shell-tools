@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# fake ssh — stands in for a live control socket, for offline tests only.
+# Understands exactly the two forms lib/common.sh uses:
+#   ssh -S <sock> -O check <host>
+#   ssh -S <sock> -T -o BatchMode=yes -o ConnectTimeout=5 <host> <command...>
+# The "remote" command runs locally through bash, so pct/qm stubs can answer.
+# FAKE_SSH_DOWN=1 makes the master look dead (drives the exit-90 path).
+if [ "${1:-}" = -S ]; then
+    shift 2
+    if [ "${1:-}" = -O ]; then
+        [ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
+        exit 0
+    fi
+    while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do
+        case $1 in
+            -T) shift ;;
+            -o) shift 2 ;;
+            *)  printf 'fake ssh: unknown option %s\n' "$1" >&2; exit 255 ;;
+        esac
+    done
+    shift                       # <host>
+    [ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
+    bash -c "$*"
+    exit $?
+fi
+printf 'fake ssh: unexpected args: %s\n' "$*" >&2
+exit 255

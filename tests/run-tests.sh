@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# tests/run-tests.sh — exercise bin/* offline: no network, no live socket.
+#
+# A stub ssh treats every master as live (and as dead on FAKE_SSH_DOWN=1), and
+# stub pct/qm turn the local filesystem into the guest, qm answering with the
+# same JSON shape the real qemu guest agent gives. Requires perl on PATH for
+# the qm decode tests (core modules only: JSON::PP, MIME::Base64).
+#
+# Guest id conventions the stubs implement: 1xx = container, 2xx = VM,
+# anything else = neither.
+set -uo pipefail
+
+tests=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+root=$(dirname "$tests")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-ssh-tools-tests.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+export PATH="$tests/stubs:$PATH"
+export HOST_pve=root@fake-host SOCK_pve=$scratch/fake.sock
+
+pass=0 fail=0
+OUT="" RC=0
+
+try() {  # [VAR=val...] cmd args... — captures merged output into OUT/RC
+    OUT=$(env "$@" 2>&1); RC=$?
+}
+
+want_rc() {  # desc expected
+    if [ "$RC" -eq "$2" ]; then
+        pass=$((pass+1)); printf 'ok    %-62s exit %s\n' "$1" "$RC"
+    else
+        fail=$((fail+1))
+        printf 'FAIL  %-62s exit %s, want %s\n%s\n' "$1" "$RC" "$2" "$OUT"
+    fi
+}
+
+want_has() {  # desc substring
+    if printf '%s' "$OUT" | grep -qF -- "$2"; then
+        pass=$((pass+1)); printf 'ok    %-62s matched %s\n' "$1" "[$2]"
+    else
+        fail=$((fail+1))
+        printf 'FAIL  %-62s missing %s\n%s\n' "$1" "[$2]" "$OUT"
+    fi
+}
+
+check() {  # desc command... — plain file assertions
+    local desc=$1; shift
+    if "$@" >/dev/null 2>&1; then
+        pass=$((pass+1)); printf 'ok    %s\n' "$desc"
+    else
+        fail=$((fail+1)); printf 'FAIL  %s\n' "$desc"
+    fi
+}
+
+echo "== syntax =="
+for f in "$root"/bin/* "$root"/lib/common.sh "$root"/lib/modules/*.sh \
+         "$root"/ssh-env.sh "$root"/setup.sh "$tests/run-tests.sh" "$tests"/stubs/*; do
+    check "bash -n: ${f#"$root"/}" bash -n "$f"
+done
+
+echo
+echo "== usage guards (all exit 2) =="
+try "$root/bin/pct";                      want_rc 'pct: no arguments' 2
+try "$root/bin/pct" list 'x';             want_rc 'pct: non-numeric vmid guards real pct list' 2
+try "$root/bin/pct" 103;                  want_rc 'pct: no command' 2
+try "$root/bin/qm";                       want_rc 'qm: no arguments' 2
+try "$root/bin/qm" status 101;            want_rc 'qm: non-numeric vmid guards real qm status' 2
+try "$root/bin/qm" 201;                   want_rc 'qm: no command' 2
+try "$root/bin/sshq";                     want_rc 'sshq: no arguments' 2
+try "$root/bin/sshq" -H;                  want_rc 'sshq: -H without a target' 2
+try "$root/bin/pct" -H nosuch 103 'id';   want_rc 'unknown target' 2
+try "$root/bin/push";                     want_rc 'push: no arguments' 2
+try "$root/bin/push" 103 "$scratch/src.txt"; want_rc 'push: missing remote path' 2
+try "$root/bin/push" 103 "$scratch/nope" /tmp/x; want_rc 'push: missing local file' 1
+try "$root/bin/push" 103 x /tmp/y --mode 9; want_rc 'push: bad --mode' 2
+try "$root/bin/push" 103 x /tmp/y --bogus;  want_rc 'push: unknown option' 2
+try "$root/bin/pull";                     want_rc 'pull: no arguments' 2
+try "$root/bin/pull" 103;                 want_rc 'pull: no remote path' 2
+try "$root/bin/pull" 103 /x --nope;       want_rc 'pull: unknown option' 2
+
+echo
+echo "== the invariant: no master, exit 90 with the exact command =="
+try FAKE_SSH_DOWN=1 "$root/bin/sshq" 'id'
+want_rc 'no live master -> 90' 90
+want_has 'exit 90 prints the ssh -M hint' 'ssh -M -S'
+
+echo
+echo "== sshq =="
+try "$root/bin/sshq" 'echo hi; echo bad >&2; exit 5'
+want_rc 'sshq passes the remote exit code through' 5
+want_has 'sshq stdout' 'hi'
+want_has 'sshq stderr' 'bad'
+
+echo
+echo "== pct (container transport) =="
+try "$root/bin/pct" 103 'echo hi'
+want_rc 'pct run' 0
+want_has 'pct stdout arrives' 'hi'
+try "$root/bin/pct" 103 'exit 7'
+want_rc 'pct guest exit code passthrough' 7
+try "$root/bin/pct" 103 "printf x > $scratch/pct-redir; ls $scratch/pct-redir"
+want_rc 'pct redirections happen on the far side' 0
+
+echo
+echo "== qm (VM transport, real perl decodes the stub JSON) =="
+if command -v perl >/dev/null 2>&1 && perl -MJSON::PP -MMIME::Base64 -e 1 2>/dev/null; then
+    try "$root/bin/qm" 201 'echo vm-hi'
+    want_rc 'qm run' 0
+    want_has 'qm stdout arrives through the JSON decode' 'vm-hi'
+    try "$root/bin/qm" 201 'exit 5'
+    want_rc 'qm guest exit code from JSON exit-code' 5
+    try FAKE_QM_NOAGENT=1 "$root/bin/qm" 201 'id'
+    want_rc 'qm with the agent off fails loudly' 1
+    want_has 'qm no-agent hint names the fix' 'agent=1'
+else
+    printf 'SKIP  qm decode tests: perl with JSON::PP/MIME::Base64 required\n'
+fi
+
+echo
+echo "== push: container target (auto-detected) =="
+printf 'line one\nline two\n' > "$scratch/src.txt"
+try "$root/bin/push" 103 "$scratch/src.txt" "$scratch/ct/dest.conf" --mode 0640
+want_rc 'push ct auto-detect' 0
+want_has 'push prints the remote stat line' 'remote: mode=640'
+want_has 'push prints the local byte count' 'local:  bytes=18'
+want_has 'push verify hint uses pct shape' "pct 103 'md5sum"
+check 'push landed the bytes intact' cmp -s "$scratch/src.txt" "$scratch/ct/dest.conf"
+check 'push set the mode' test "$(stat -c %a "$scratch/ct/dest.conf")" = 640
+
+try "$root/bin/push" 103 "$scratch/src.txt" "$scratch/ct/default-mode.conf"
+check 'push default mode is 0600' test "$(stat -c %a "$scratch/ct/default-mode.conf")" = 600
+try bash -c 'printf "from stdin\n" | "$0/bin/push" 103 - "$1/stdin-dest"' "$root" "$scratch"
+want_rc 'push from stdin dash' 0
+check 'push stdin bytes arrived' cmp -s <(printf 'from stdin\n') "$scratch/stdin-dest"
+
+echo
+echo "== push: VM target (filemap + guest exec) =="
+try "$root/bin/push" 201 "$scratch/src.txt" "$scratch/vm/dest.conf" --mode 0644
+want_rc 'push vm auto-detect (pct fails, qm answers)' 0
+want_has 'push vm prints the remote stat line' 'remote: mode=644'
+check 'push vm bytes landed intact' cmp -s "$scratch/src.txt" "$scratch/vm/dest.conf"
+check 'push vm set the mode' test "$(stat -c %a "$scratch/vm/dest.conf")" = 644
+try "$root/bin/push" --vm 103 "$scratch/src.txt" "$scratch/vm/forced.conf"
+want_rc '--vm forces the VM path even for a CT id' 0
+
+echo
+echo "== pull: both transports, byte counts verified =="
+try "$root/bin/pull" 103 "$scratch/src.txt" "$scratch/back-ct.txt"
+want_rc 'pull ct' 0
+check 'pull ct bytes identical' cmp -s "$scratch/src.txt" "$scratch/back-ct.txt"
+try "$root/bin/pull" 201 "$scratch/src.txt" "$scratch/back-vm.txt"
+want_rc 'pull vm (base64 JSON round trip)' 0
+check 'pull vm bytes identical, trailing newline intact' cmp -s "$scratch/src.txt" "$scratch/back-vm.txt"
+try "$root/bin/pull" 201 "$scratch/src.txt"
+want_rc 'pull default lands in stage/' 0
+check 'pull default basename in stage/' cmp -s "$scratch/src.txt" "$root/stage/src.txt"
+rm -f "$root/stage/src.txt"
+
+echo
+echo "== detection failures =="
+try "$root/bin/pull" 999 /etc/hostname "$scratch/x"
+want_rc 'unknown guest id fails' 1
+want_has 'unknown guest id message' 'neither a container nor a VM'
+
+echo
+echo "== stub sanity: real pct exec failure passes through =="
+try FAKE_PCT_FAIL=1 "$root/bin/pct" 103 'id'
+want_rc 'remote pct failure status passes through' 3
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

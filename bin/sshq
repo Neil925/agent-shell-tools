@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# sshq — run a command on the target host, over a socket a human already opened.
+# The logic lives in lib/modules/sshq.sh; run it with no arguments for usage.
+set -euo pipefail
+
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+
+load_module sshq
+sshq_main "$@"

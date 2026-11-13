@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# qm — run a command inside a full VM via the QEMU guest agent, over a socket
+# a human already opened. The logic lives in lib/modules/qm.sh; run it with no
+# arguments for usage.
+set -euo pipefail
+
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+
+load_module qm
+qm_main "$@"

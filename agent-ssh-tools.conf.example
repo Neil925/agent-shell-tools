@@ -1,0 +1,19 @@
+# agent-ssh-tools.conf.example — copy to agent-ssh-tools.conf and fill in.
+# agent-ssh-tools.conf is gitignored: real hostnames and socket paths live there.
+#
+# A target is a name plus one HOST_<name>/SOCK_<name> pair. Commands pick a
+# target with -H <name>; with no -H they use $AST_TARGET if exported, else
+# DEFAULT_TARGET. Every line uses ${VAR:-...} so an exported environment
+# variable still wins over whatever is written here.
+
+DEFAULT_TARGET=${DEFAULT_TARGET:-pve}
+
+# The Proxmox box. The socket convention is a mode-700 dir under ~/.ssh; never
+# /tmp — systemd sweeps /tmp entries idle for 10 days, so a socket there
+# silently stops working.
+HOST_pve=${HOST_pve:-root@pve.example.internal}
+SOCK_pve=${SOCK_pve:-$HOME/.ssh/sockets/pve.sock}
+
+# Any other host reached the same way (plain Linux, no Proxmox needed):
+# HOST_home=${HOST_home:-admin@home.example.internal}
+# SOCK_home=${SOCK_home:-$HOME/.ssh/sockets/home.sock}

@@ -10,10 +10,23 @@ Recipes that work over these commands, and the panel failure modes they replace.
 | First character of each burst eaten | nothing is typed |
 | Trailing newline lost, last command sits unexecuted | nothing is typed; each call is one complete argv |
 | `pct exec` child stdout never appears | output returns on the ssh channel; verified against 100 and 103 |
-| Redirects run on the host you typed into, not in the container | `pct <vmid> '<cmd>'` wraps the command in `sh -c` inside the guest |
+| Redirects run on the host you typed into, not in the guest | `pct`/`qm '<cmd>'` wrap the command in `sh -c` inside the guest |
 | `pct` parsing container flags as its own | `--` is always inserted |
 | Screen read lags one command behind and re-sends the whole scrollback | output is captured once, per call |
 | Closing the panel only detaches; the PTY and its scrollback survive | one call, one process, no scrollback to leak |
+
+## Containers vs. VMs
+
+Same command shape, different transport:
+
+```
+pct 103 'id'        # container, via pct exec
+qm  101 'id'        # VM, via qm guest exec — needs agent=1 + qemu-guest-agent
+```
+
+`push`/`pull` take a numeric id and ask the host which kind it is (`--ct` or
+`--vm` overrides the probe). If `qm` says "no parseable JSON", the agent is off
+or the guest is down — that is a fix-me inside the guest, not a socket problem.
 
 ## Read a big remote file
 
@@ -21,10 +34,14 @@ Do not `cat` a 300-line file into a screen. Pull it and read it properly:
 
 ```
 pull 100 /etc/nginx/sites-available/somehost.conf
+pull 101 /etc/app/settings.yml            # works for VMs too
 ```
 
-Lands in `stage/somehost.conf`, byte count checked against the remote size. If
-you only need a window, slice on the far side instead:
+Lands in `stage/somehost.conf`, byte count checked against the remote size. VM
+pulls ride inside the guest agent's JSON answer and the size check turns the
+agent's truncation cap into a loud failure — for very large files, split them
+or stage them to the host with `sshq` first. If you only need a window, slice
+on the far side instead:
 
 ```
 pct 100 'sed -n "1,60p" /etc/nginx/sites-available/somehost.conf'
@@ -82,6 +99,7 @@ Reviewing another container is safe and routine:
 ```
 pct 100 'cat /etc/nginx/conf.d/upstreams.conf'
 pct 100 'nginx -t'
+sshq 'qm status 101'
 ```
 
 Applying a change to something already serving traffic is a different class of
@@ -90,5 +108,5 @@ action — plan it, show the diff, let the person decide when it lands.
 ## Reverse direction: what never goes in a script here
 
 Proxmox host configuration (`pct set`, `qm set`, storage, network), firewall
-rules, DNS records, and anything that deletes data. `pve` can run them; whether
+rules, DNS records, and anything that deletes data. `sshq` can run them; whether
 it should is a human call, which is why every call shows up as an approval card.

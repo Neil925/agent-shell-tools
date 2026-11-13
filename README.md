@@ -1,11 +1,14 @@
-# pve-tools
+# agent-ssh-tools
 
-Four commands that run work on a Proxmox host and its LXC guests, over an SSH
-control socket that **a human** opened.
+Five commands that run work on a remote host and its guests, over an SSH
+control socket that **a human** opened. The original set targeted a Proxmox
+box; nothing in the core is Proxmox-specific — `pct`, `qm` and friends are
+just modules on top of one SSH socket.
 
 ```
-pve 'pct list'
-pct 103 'ls -l /root'
+sshq 'df -h /'
+pct  103 'ls -l /root'          # LXC container on a Proxmox target
+qm   101 'apt update'           # full VM on a Proxmox target (guest agent)
 push 103 stage/search.conf /etc/nginx/sites-available/search.conf
 pull 100 /etc/nginx/sites-available/somehost.conf
 ```
@@ -22,42 +25,82 @@ stay short enough to review before they run, and output arrives as text.
 ## The invariant
 
 **Only a person opens the connection.** Nothing here authenticates. If the socket
-is not live, the scripts exit 90 and print the exact command you need:
+is not live, the commands exit 90 and print the exact command you need:
 
 ```
-pve: no live SSH master on /home/neil/.ssh/sockets/pve.sock
+pct: no live SSH master on /home/neil/.ssh/sockets/pve.sock
 open it first, as yourself:  ssh -M -S /home/neil/.ssh/sockets/pve.sock -fN root@pve.example.internal
 ```
 
-The socket convention is `~/.ssh/sockets/pve.sock`, mode-700 directory. Not
+The socket convention is `~/.ssh/sockets/<target>.sock`, mode-700 directory. Not
 `/tmp`: systemd sweeps `/tmp` entries idle for 10 days, so a socket path there
 silently stops working.
+
+## Targets
+
+A target is a name with a host and a socket. `agent-ssh-tools.conf` (per
+machine, gitignored) holds the registry:
+
+```
+DEFAULT_TARGET=pve
+
+HOST_pve=root@pve.example.internal
+SOCK_pve=$HOME/.ssh/sockets/pve.sock
+
+HOST_home=admin@home.example.internal
+SOCK_home=$HOME/.ssh/sockets/home.sock
+```
+
+Every command takes `-H <target>`; without it, `$AST_TARGET` or
+`DEFAULT_TARGET` decides. The host behind the socket can be anything that
+speaks SSH — Proxmox is only required for the `pct`/`qm` modules, because
+`pct` and `qm` themselves are Proxmox commands running on that host.
 
 ## Layout
 
 ```
-pve-tools/
+agent-ssh-tools/
 ├── README.md
-├── env.sh                  source it to put bin/ on PATH
-├── install.sh              symlinks + bashrc line + dirs; idempotent
-├── pve-tools.conf          real host + socket path — gitignored
-├── pve-tools.conf.example  placeholders — committed
-├── lib/common.sh           config load + the one function that talks to the host
-├── bin/{pve,pct,push,pull}
-├── docs/patterns.md        recipes, and the panel traps this removes
-└── stage/                  files being pushed in — gitignored, created on install
+├── ssh-env.sh                  source it to put bin/ on PATH
+├── setup.sh                    symlinks + bashrc line + dirs; idempotent; --ssh-config
+├── agent-ssh-tools.conf        real hosts + socket paths — gitignored
+├── agent-ssh-tools.conf.example placeholders — committed
+├── lib/
+│   ├── common.sh               target registry + the one function that talks to a host
+│   └── modules/                one file per command; lib/modules/sshq.sh and friends
+├── bin/{sshq,pct,qm,push,pull} three lines each: load core, load module, run
+├── docs/patterns.md            recipes, and the panel traps this removes
+├── docs/modules.md             how to add a command — one file, one entrypoint
+├── docs/human-tests.md         checklist for verifying against a real host
+├── tests/run-tests.sh          offline test suite against stub ssh/pct/qm
+└── stage/                      files being pushed in — gitignored, created on setup
 ```
 
 ## Setup
 
 ```
-git clone https://github.com/Neil925/pve-tools.git
-cd pve-tools
-./install.sh
-$EDITOR pve-tools.conf            # PVE_HOST, PVE_SOCK
+git clone https://github.com/Neil925/agent-ssh-tools.git
+cd agent-ssh-tools
+./setup.sh
+$EDITOR agent-ssh-tools.conf        # targets: HOST_x, SOCK_x
 ```
 
-Then, as yourself, once — this is the only authentication in the design:
+Optional, closes the loop for plain ssh too — `./setup.sh --ssh-config`
+appends a marked block to `~/.ssh/config` so a bare `ssh root@pve` reuses the
+master a human opened:
+
+```
+# >>> agent-ssh-tools >>>
+Host pve.example.internal
+    ControlPath ~/.ssh/sockets/pve.sock
+# <<< agent-ssh-tools <<<
+```
+
+`ControlMaster auto` stays deliberately **off**: with it on, a client can
+silently open a new master and sit on a password prompt nobody sees.
+
+Then, as yourself, once per target — this is the only authentication in the
+design:
 
 ```
 ssh -M -S ~/.ssh/sockets/pve.sock -fN root@pve.example.internal
@@ -66,40 +109,65 @@ ssh -M -S ~/.ssh/sockets/pve.sock -fN root@pve.example.internal
 Smoke test:
 
 ```
-pve 'pct list'
+sshq 'pct list'
 pct 103 'id'
 ```
 
 The master survives until it is closed or the host reboots. Check with
-`ssh -S "$PVE_SOCK" -O check "$PVE_HOST"`, close with `-O exit` instead of
+`ssh -S "$SOCK_pve" -O check "$HOST_pve"`, close with `-O exit` instead of
 `kill`, which can leave the remote session running.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `pve '<cmd>'` | runs `<cmd>` in a shell on the **host** |
-| `pct <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **container** |
-| `push <vmid> <file\|-> <remote-path> [--mode 0600]` | streams a file in; mkdir -p, atomic, sets mode |
-| `pull <vmid> <remote-path> [local-path]` | streams a file out to `stage/`; compares byte counts |
+| `sshq [-H t] '<cmd>'` | runs `<cmd>` in a shell on the **host** |
+| `pct [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **container** |
+| `qm [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **VM**, via the QEMU guest agent |
+| `push [-H t] <vmid> <file\|-> <remote-path> [--mode 0600] [--ct\|--vm]` | streams a file in; mkdir -p, atomic, sets mode |
+| `pull [-H t] <vmid> <remote-path> [local-path] [--ct\|--vm]` | streams a file out to `stage/`; compares byte counts |
 
-All four take one argument string in single quotes. Inside those single quotes
-write whatever you like: double quotes, `$vars`, pipes, redirections, heredocs.
+All commands take one argument string in single quotes. Inside those single
+quotes write whatever you like: double quotes, `$vars`, pipes, redirections,
+heredocs.
+
+`push`/`pull` route themselves: the numeric id is probed against the host
+(`pct status`, else `qm status`) unless `--ct`/`--vm` says otherwise.
+
+## `pct` and `qm`, and the real `pct` and `qm`
+
+These wrappers share names with Proxmox's own binaries, deliberately, because
+that is the shape people reach for. Two guards keep it honest:
+
+- `setup.sh` and `ssh-env.sh` put this directory at the **end** of PATH, so on
+  a genuine Proxmox host `/usr/bin/pct` and `/usr/bin/qm` win.
+- both refuse unless argument 1 is numeric, so `pct list` or `qm list` fails
+  loudly instead of quietly doing something else.
 
 `pct` guarantees the `--` that Proxmox's `pct exec` needs, and puts your shell
 inside the guest. `pct exec 103 -- printf x > /root/f` writes the file on the
 **host**; `pct 103 'printf x > /root/f'` writes it in the **container**. That
 single distinction caused most of the pain in the session that motivated this.
 
-## `pct` and the real `pct`
+## Full VMs: the guest agent is the door
 
-This wrapper shares a name with Proxmox's own `pct`, deliberately, because it is
-the shape people reach for. Two guards keep it honest:
+`qm terminal <vmid>` is an interactive console — outside this design (no tty,
+no typing). The headless counterpart is `qm guest exec`, and `qm '<cmd>'` wraps
+it: the guest agent runs the command and answers with one JSON blob, which the
+host end decodes so stdout, stderr and the guest's **exit code** all arrive
+like they do for `pct`. It needs two things:
 
-- `install.sh` and `env.sh` put this directory at the **end** of PATH, so on a
-  genuine Proxmox host `/usr/bin/pct` wins.
-- it refuses unless argument 1 is numeric, so `pct list` fails loudly instead of
-  quietly doing something else.
+- `agent=1` in the VM config (Devices → QEMU Guest Agent), and
+- `qemu-guest-agent` installed and running inside the guest.
+
+If either is missing the command fails with a message saying so — it does not
+fall back to guessing.
+
+`push` to a VM stages the bytes on the host, then copies them in with
+`qm filemap`; `pull` fetches the file through the agent. One caveat: the agent
+caps command output, so a VM `pull` of a very large file fails the byte-count
+check rather than returning a silently short file. Split it, or stage to the
+host first.
 
 ## Streaming files, not typing them
 
@@ -108,6 +176,7 @@ Files get authored locally, staged, then pushed in one piece:
 ```
 push 103 stage/app.env /root/app/.env --mode 0600
 push 100 stage/search.conf /etc/nginx/sites-available/search.conf --mode 0644
+push 101 stage/app.env /etc/app/.env --mode 0600      # a VM
 pull  100 /etc/nginx/sites-available/somehost.conf
 ```
 
@@ -117,7 +186,7 @@ complete or not at all, and prints only mode and byte counts — never contents.
 
 ## Secrets
 
-- `pve-tools.conf` is gitignored; the committed example has placeholders.
+- `agent-ssh-tools.conf` is gitignored; the committed example has placeholders.
 - `stage/` is gitignored. A secret belongs in a staged file with mode 0600, or
   typed by a human. Never in a command line, a README, or chat.
 - Neither `push` nor `pull` prints file contents, so piping a secret through
@@ -128,20 +197,28 @@ complete or not at all, and prints only mode and byte counts — never contents.
 | Code | Meaning |
 |---|---|
 | 90 | no live master socket — a human must open it |
-| 2 | usage error, including a non-numeric VMID |
-| 1 | local failure (missing file, size mismatch, bad `--mode`) |
-| other | the remote command's own status, passed through |
+| 2 | usage error: bad flags, non-numeric VMID, unknown target |
+| 1 | local failure (missing file, size mismatch, bad `--mode`, id is neither CT nor VM, guest agent down) |
+| other | the remote command's own status, passed through (for `qm`: the **guest's** status, decoded from the agent's JSON) |
 
 ## Not here, on purpose
 
 No connection handling, no credentials, no interactive shell wrapper, no writes
 to Proxmox configuration. Changing a running stack stays a human decision; these
-commands make the human's typing cheaper, not optional.
+commands make the human's typing cheaper, not optional. Interactive consoles
+(`qm terminal`, `pct console`, `su -`) stay outside too: the moment an agent is
+typing into a screen instead of passing a reviewed command, this design's whole
+point is gone.
 
-## TODO
+## Tests
 
-- `qm` wrapper for full VMs. `qm terminal <vmid>` is interactive, so a VM
-  counterpart needs a different shape than `pct`. Deferred deliberately.
-- Optional `~/.ssh/config` snippet so a bare `ssh root@pve` reuses the master:
-  set `ControlPath ~/.ssh/sockets/%r@%h-%p`, and leave `ControlMaster auto`
-  **off** — otherwise a client can silently open a new master and prompt.
+`tests/run-tests.sh` needs no network and no live socket: it puts stub `ssh`,
+`pct` and `qm` on PATH, points a fake target at them, and exercises argument
+guards, the exit-90 path, both transports' push/pull, exit-code passthrough,
+and the size-mismatch failure. For real-host checks see `docs/human-tests.md`.
+
+## Adding commands
+
+One file in `lib/modules/`, three lines in `bin/` — `docs/modules.md` is the
+contract. The `pct`/`qm` transports (`*_push_stream`, `*_pull_size`,
+`*_pull_cat`) are the seam a new guest dialect plugs into.

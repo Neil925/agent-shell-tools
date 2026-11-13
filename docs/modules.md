@@ -1,0 +1,64 @@
+# Adding a module
+
+A module is one file in `lib/modules/<name>.sh` plus a three-line entrypoint in
+`bin/<name>`. Everything else — the socket, the config, the target registry,
+the fail-closed check — is core and already written.
+
+## The entrypoint
+
+Every `bin/<name>` is exactly this:
+
+```bash
+#!/usr/bin/env bash
+# <name> — one-line description.
+set -euo pipefail
+
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+
+load_module <name>
+<name>_main "$@"
+```
+
+Then add `<name>` to the `for cmd in ...` list in `setup.sh`.
+
+## The module
+
+`lib/modules/<name>.sh` is sourced by `common.sh` (so `load_module` nests: a
+module may load other modules — `push` loads `pct` and `qm` to borrow their
+transports). It defines:
+
+- **`<name>_main`** — the whole command. Call `parse_target_opt "$@"` and
+  `shift $_opt_shift` first if the command takes `-H`; then validate arguments
+  (usage errors: print to stderr, `exit 2`), call `resolve_target
+  "$_opt_target"`, then `require_master`, then do the work.
+- **transport functions** named `<name>_*` if other commands should be able to
+  reuse them. The two contracts `push`/`pull` already consume:
+
+  | function | contract |
+  |---|---|
+  | `<t>_push_stream <vmid> <remote-path> <mode>` | bytes arrive on stdin, land at remote-path with that mode, print a `remote: mode= bytes= path=` line |
+  | `<t>_pull_size <vmid> <remote-path>` | print the remote byte count |
+  | `<t>_pull_cat <vmid> <remote-path>` | stream the remote file to stdout |
+  | `<t>_sh <vmid> <command>` | run a shell string inside the guest (pct/qm both define one) |
+
+  A new guest dialect (LXD, Incus, a plain ssh'd VM…) is one module defining
+  these four, plus a branch in `detect_guest_type` so the id gets classified.
+
+## Rules the core enforces by convention
+
+- **Only `sock_ssh` talks to the host.** A module never calls `ssh` itself.
+- **Commands take one argument string in single quotes**; quote it into the
+  remote with `rq`, never by hand. Compose remote scripts with a heredoc the
+  way `pct_push_stream` does — the bytes of the script are then local, the
+  execution is remote, and no second quoting layer appears inside the guest
+  unless a transport asks for one (`qm guest exec` passes argv for exactly
+  this reason).
+- **Exit codes**: 90 no live master (from `require_master`), 2 usage, 1 local
+  failure, anything else is the remote command's own status passed through.
+- **Never print file contents**, never open a connection, never touch a tty.
+
+## Help
+
+`common.sh` also exports `$here` (repo root — use it for repo-relative paths
+like `stage/`) and `die`. Read `lib/common.sh` first; it is short and it is
+the whole core.

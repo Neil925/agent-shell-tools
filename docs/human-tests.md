@@ -1,0 +1,100 @@
+# Handoff: testing agent-ssh-tools against real hosts
+
+You are testing the repo at `agent-ssh-tools/` (a generalized fork of
+`pve-tools`). Everything here was verified **offline** (71 assertions against
+stub `ssh`/`pct`/`qm` — run `./tests/run-tests.sh`; it needs no network and
+must stay green). What it has NOT been tested against is a real PVE host.
+Your job is that part. Report each numbered item PASS/FAIL with exact output
+on failure.
+
+## What this tool is, in one paragraph
+
+Five commands — `sshq`, `pct`, `qm`, `push`, `pull` — run work on a remote
+host and its guests over an SSH **ControlMaster socket that a human opens
+first**. The scripts never authenticate and never open a connection: no live
+master means exit 90 plus a printed `ssh -M -S ... -fN ...` hint. `pct` wraps
+Proxmox `pct exec <vmid> -- sh -c`; `qm` wraps `qm guest exec` (QEMU guest
+agent — needs `agent=1` in the VM config and `qemu-guest-agent` inside the
+guest) and decodes the agent's JSON answer (out-data/err-data base64,
+exit-code) on the **host** with a perl one-liner (`JSON::PP`,
+`MIME::Base64` — core modules). `push`/`pull` stream bytes: containers via
+`pct exec`, VMs by staging a temp file on the host then `qm filemap` in /
+guest-exec `cat` out, and probe the host (`pct status` → `qm status`) to learn
+which a numeric id is, unless `--ct`/`--vm` is given.
+
+## Setup on the test machine
+
+```
+cd agent-ssh-tools
+./tests/run-tests.sh                 # must be all green before real-host work
+./setup.sh                           # symlinks, socket dir, bashrc line
+$EDITOR agent-ssh-tools.conf         # HOST_pve=root@<your pve>, SOCK_pve=...
+./setup.sh --ssh-config              # optional; tested in item 10
+ssh -M -S ~/.ssh/sockets/pve.sock -fN root@<your pve>   # YOU open this, once
+```
+
+Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
+(client and host).
+
+## Checklist
+
+1. **sshq basics** — `sshq 'pct list'`; `sshq 'df -h / | tail -1'`. Expect
+   clean text, exit 0.
+2. **pct** — `pct <ctid> 'id'`; exit passthrough: `pct <ctid> 'exit 7'` must
+   exit 7; guest-side redirection: `pct <ctid> 'echo x > /root/ast-t && cat
+   /root/ast-t && rm /root/ast-t'` (file must land in the **container**).
+3. **qm preconditions** — `qm config <vmid> | grep -o agent=1` (else
+   `qm set <vmid> --agent enabled=1` on a VM you own, and install
+   qemu-guest-agent inside it).
+4. **qm basics** — `qm <vmid> 'id'`; `qm <vmid> 'exit 5'` must exit 5 (that is
+   the **guest's** code, decoded from JSON); stderr separation:
+   `qm <vmid> 'echo a; echo b >&2; exit 0'` → stdout has `a`, stderr has `b`,
+   exit 0.
+5. **JSON field names — the riskiest assumption.** Run
+   `qm guest exec <vmid> -- sh -c 'echo hi'` raw and **paste the JSON**. The
+   decoder accepts `out-data`/`out_data`/`outdata` (same for err/exit-code)
+   and errors loudly on any shape it cannot read — if real PVE uses a form
+   outside those, that is a bug to report with the JSON.
+6. **agent-off failure path** — against a VM with the agent disabled,
+   `qm <vmid> 'id'` must exit 1 and print the "no parseable JSON ... agent=1"
+   hint, and must NOT hang or prompt.
+7. **push/pull, container** — `push <ctid> /etc/hostname /root/ast-t --mode
+   0640` then `pct <ctid> 'stat -c "%a %s" /root/ast-t'` (mode 640, size
+   match) and `pct <ctid> 'md5sum /root/ast-t'` vs local `md5sum`; then
+   `pull <ctid> /root/ast-t /tmp/ast-back && md5sum /tmp/ast-back` (identical)
+   and cleanup.
+8. **push/pull, VM** — same round for a `<vmid>`. First `qm filemap --help` to
+   confirm the subcommand exists (PVE ≥ 6.3). Then truncation honesty: create
+   a ~50 MB file (`dd if=/dev/urandom of=/tmp/big bs=1M count=50`),
+   `pull <vmid> /tmp/big /tmp/big-back` — it must **fail loudly** (SIZE
+   MISMATCH or the agent-cap message), never return a silently short file.
+   (A 50 MB push via filemap is fine to test too.)
+9. **auto-detection** — `push`/`pull` with no `--ct`/`--vm` against a CT id
+   and a VM id; against a nonexistent id expect exit 1 and
+   `neither a container nor a VM`.
+10. **ssh config block** — after `./setup.sh --ssh-config`: the marked block
+    has `ControlPath` and **no ControlMaster line**; with the master live,
+    `ssh -v root@pve 'hostname'` logs it reusing the existing master; with the
+    master closed it connects normally (or fails normally) — never prompts for
+    a master.
+11. **exit 90 invariant** — close the master (`ssh -S $SOCK -O exit host`),
+    run `pct 103 'id'`: exit 90, prints the exact `ssh -M -S ... -fN ...`
+    command, no prompt of any kind. Reopen afterwards.
+12. **PATH guards on a real PVE host** — from the PVE host itself (ssh in as
+    usual, not via these tools) with `~/.local/bin` in PATH: `pct list` must
+    reach **/usr/bin/pct** (PATH is appended, real binary wins) and even if
+    shadowed, this repo's `pct list` exits 2 with a "this is agent-ssh-tools"
+    message rather than doing anything. Same two checks for `qm status`.
+13. **multi-target** — add a second, plain-Linux target (any sshd box, no
+    Proxmox) to the conf, open its socket, then `sshq -H <that> 'uname -a'`
+    and `pull -H <that> ...`-style file round trip is *not* expected to work
+    (guest semantics needed) — sshq + the exit-90 hint on it are the test.
+14. **nothing ever authenticates interactively** — with no master open for ANY
+    target, run every command with a timeout: all must exit 90 within ~1s, no
+    password prompts, no hanging (`BatchMode=yes` is baked into `sock_ssh`).
+
+## Report format
+
+For each item: `PASS` or `FAIL` + the exact command + exact output. For item
+5, always paste the raw JSON even on PASS. Note any command that hung,
+prompted, or printed file contents (the last one is a security bug).

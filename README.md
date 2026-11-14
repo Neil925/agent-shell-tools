@@ -140,7 +140,7 @@ These wrappers share names with Proxmox's own binaries, deliberately, because
 that is the shape people reach for. Two guards keep it honest:
 
 - `setup.sh` and `ssh-env.sh` put this directory at the **end** of PATH, so on
-  a genuine Proxmox host `/usr/bin/pct` and `/usr/bin/qm` win.
+  a genuine Proxmox host `/usr/sbin/pct` and `/usr/sbin/qm` win.
 - both refuse unless argument 1 is numeric, so `pct list` or `qm list` fails
   loudly instead of quietly doing something else.
 

@@ -1,13 +1,13 @@
 # ssh-env.sh — source this to get sshq, pct, qm, push and pull on PATH.
 #
-#   . ~/Source/agent-ssh-tools/ssh-env.sh
+#   . /path/to/agent-ssh-tools/ssh-env.sh
 #
 # Normally unnecessary: setup.sh symlinks the commands into ~/.local/bin,
 # which is already on PATH. Use this for a shell that does not have them, or for
 # a one-off session where you do not want to install anything.
 #
 # PATH is APPENDED, not prepended. On a real Proxmox host that keeps the genuine
-# /usr/bin/pct and /usr/bin/qm ahead of these wrappers, so the wrappers can
+# /usr/sbin/pct and /usr/sbin/qm ahead of these wrappers, so the wrappers can
 # never shadow them.
 
 # shellcheck shell=bash disable=SC1090,SC2154

@@ -27,8 +27,13 @@ Then add `<name>` to the `for cmd in ...` list in `setup.sh`.
 module may load other modules — `push` loads `pct` and `qm` to borrow their
 transports). It defines:
 
-- **`<name>_main`** — the whole command. Call `parse_target_opt "$@"` and
-  `shift $_opt_shift` first if the command takes `-H`; then validate arguments
+- **`<name>_main`** — the whole command. If the command takes flags, call
+  `parse_pre_opts "$@"` first and restore the positionals with
+  `set -- "${_ast_argv[@]}"`. It consumes `-H <target>`, `--ct` and `--vm` in
+  any leading order, sets `$_opt_target` and `$_opt_guesttype` (empty when the
+  flag was not given), and leaves everything else in `_ast_argv`. Flags that
+  belong to one command only (`--mode` for `push`) are parsed in that command's
+  own loop instead, and may sit after the positionals. Then validate arguments
   (usage errors: print to stderr, `exit 2`), call `resolve_target
   "$_opt_target"`, then `require_master`, then do the work.
 - **transport functions** named `<name>_*` if other commands should be able to

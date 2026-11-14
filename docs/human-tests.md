@@ -86,7 +86,8 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
     command, no prompt of any kind. Reopen afterwards.
 12. **PATH guards on a real PVE host** — from the PVE host itself (ssh in as
     usual, not via these tools) with `~/.local/bin` in PATH: `pct list` must
-    reach **/usr/bin/pct** (PATH is appended, real binary wins) and even if
+    reach **the real binary** — `/usr/sbin/pct` on PVE 9, verify with
+    `command -v pct` (PATH is appended, real binary wins) and even if
     shadowed, this repo's `pct list` exits 2 with a "this is agent-ssh-tools"
     message rather than doing anything. Same two checks for `qm status`.
 13. **multi-target** — add a second, plain-Linux target (any sshd box, no

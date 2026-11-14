@@ -57,6 +57,14 @@ for f in "$root"/bin/* "$root"/lib/common.sh "$root"/lib/modules/*.sh \
          "$root"/ssh-env.sh "$root"/setup.sh "$tests/run-tests.sh" "$tests"/stubs/*; do
     check "bash -n: ${f#"$root"/}" bash -n "$f"
 done
+if command -v shellcheck >/dev/null 2>&1; then
+    check 'shellcheck: clean at warning level' \
+        env LANG=C.UTF-8 shellcheck -S warning -e SC1091 \
+        "$root"/bin/* "$root"/lib/common.sh "$root"/lib/modules/*.sh \
+        "$root"/setup.sh "$root"/ssh-env.sh "$tests/run-tests.sh" "$tests"/stubs/*
+else
+    printf 'SKIP  shellcheck not installed: static pass skipped\n'
+fi
 
 echo
 echo "== usage guards (all exit 2) =="
@@ -166,6 +174,59 @@ echo
 echo "== stub sanity: real pct exec failure passes through =="
 try FAKE_PCT_FAIL=1 "$root/bin/pct" 103 'id'
 want_rc 'remote pct failure status passes through' 3
+
+echo
+echo "== hostile paths: spaces, single quotes, nested quoting =="
+sp="$scratch/a dir with spaces"
+mkdir -p "$sp"
+printf 'spaced path content\n' > "$scratch/spaced src.txt"
+try "$root/bin/push" 103 "$scratch/spaced src.txt" "$sp/dest file.conf"
+want_rc 'push ct: spaces in local AND remote paths' 0
+check 'push ct: spaced remote path landed' cmp -s "$scratch/spaced src.txt" "$sp/dest file.conf"
+try "$root/bin/pull" 103 "$sp/dest file.conf" "$scratch/spaced back.txt"
+want_rc 'pull ct: spaces both sides' 0
+check 'pull ct: spaced path round trip' cmp -s "$scratch/spaced src.txt" "$scratch/spaced back.txt"
+try "$root/bin/push" --vm 201 "$scratch/spaced src.txt" "$sp/vm dest.conf" --mode 0644
+want_rc 'push vm: spaces in remote path (filemap + guest exec)' 0
+check 'push vm: spaced remote path landed' cmp -s "$scratch/spaced src.txt" "$sp/vm dest.conf"
+
+printf 'quote content\n' > "$scratch/it's-src.txt"
+try "$root/bin/push" 103 "$scratch/it's-src.txt" "$scratch/it's-ct.conf"
+want_rc "push ct: single quote survives the two sh -c layers" 0
+check "push ct: quoted remote path landed" cmp -s "$scratch/it's-src.txt" "$scratch/it's-ct.conf"
+try "$root/bin/pull" 103 "$scratch/it's-ct.conf" "$scratch/it's-back.txt"
+want_rc "pull ct: single-quote remote path" 0
+check "pull ct: quoted round trip identical" cmp -s "$scratch/it's-src.txt" "$scratch/it's-back.txt"
+try "$root/bin/push" --vm 201 "$scratch/it's-src.txt" "$sp/it's-vm.conf"
+want_rc "push vm: single quote in remote path" 0
+check "push vm: quoted remote path landed" cmp -s "$scratch/it's-src.txt" "$sp/it's-vm.conf"
+
+try "$root/bin/pct" 103 "echo done > \"$sp/quoted out\"; cat \"$sp/quoted out\""
+want_rc 'pct: far-side quoting with spaces' 0
+
+echo
+echo "== binary bytes ride both transports =="
+head -c 4096 /dev/urandom > "$scratch/blob.bin"
+try "$root/bin/push" 103 "$scratch/blob.bin" "$sp/blob ct.bin"
+want_rc 'push ct: 4 KiB binary' 0
+check 'push ct: binary exact' cmp "$scratch/blob.bin" "$sp/blob ct.bin"
+try "$root/bin/pull" 103 "$sp/blob ct.bin" "$scratch/blob ct back.bin"
+want_rc 'pull ct: binary back' 0
+check 'pull ct: binary exact after round trip' cmp "$scratch/blob.bin" "$scratch/blob ct back.bin"
+try "$root/bin/push" --vm 201 "$scratch/blob.bin" "$sp/blob vm.bin"
+want_rc 'push vm: 4 KiB binary via filemap' 0
+check 'push vm: binary exact' cmp "$scratch/blob.bin" "$sp/blob vm.bin"
+try "$root/bin/pull" --vm 201 "$sp/blob vm.bin" "$scratch/blob vm back.bin"
+want_rc 'pull vm: binary back through base64 JSON' 0
+check 'pull vm: binary exact after JSON round trip' cmp "$scratch/blob.bin" "$scratch/blob vm back.bin"
+
+echo
+echo "== the size check catches silent truncation (agent cap simulation) =="
+try FAKE_QM_TRUNCATE=100 "$root/bin/pull" --vm 201 "$scratch/blob.bin" "$scratch/blob-cut.bin"
+want_rc 'VM pull cut by the agent cap must fail, not lie' 1
+want_has 'size mismatch is reported' 'SIZE MISMATCH'
+check 'the short file is still visible on disk for inspection' test -f "$scratch/blob-cut.bin"
+check 'it really is short (the failure is honest)' test "$(wc -c < "$scratch/blob-cut.bin")" = 100
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

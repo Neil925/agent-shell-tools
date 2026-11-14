@@ -1,4 +1,5 @@
 # lib/modules/qm.sh — run commands inside full VMs on a Proxmox host.
+# shellcheck shell=bash disable=SC2154
 #
 #   qm [-H pve] 101 'apt update'
 #   qm [-H pve] 101 'journalctl -b -p err | tail -20'

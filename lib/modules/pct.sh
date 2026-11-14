@@ -20,6 +20,8 @@
 # bin/push and bin/pull reuse the transports below (pct_push_stream,
 # pct_pull_size, pct_pull_cat).
 
+# shellcheck shell=bash disable=SC2154
+
 pct_usage() {
     printf "usage: pct [-H <target>] <vmid> '<command>'    e.g.  pct 103 'ls -l /root'\n" >&2
     printf 'the first argument must be a numeric VMID; this is agent-ssh-tools, not Proxmox pct\n' >&2

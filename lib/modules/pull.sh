@@ -20,6 +20,8 @@
 # you with a silently short file. Very large files: split them, or stage to the
 # host with sshq first and move them from there.
 
+# shellcheck shell=bash disable=SC2154
+
 pull_usage() {
     printf 'usage: pull [-H <target>] <vmid> <remote-path> [local-path] [--ct|--vm]\n' >&2
     printf 'the first argument must be a numeric VMID (container or VM)\n' >&2

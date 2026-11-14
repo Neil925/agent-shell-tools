@@ -26,12 +26,19 @@ case ${1:-} in
             printf 'QEMU guest agent is not enabled\n' >&2
             exit 1
         fi
-        vmid=${1:-}; shift
+        shift          # drop vmid
         [ "${1:-}" = -- ] || { printf 'fake qm: expected --\n' >&2; exit 2; }
-        shift
+        shift          # drop --
         out=$(mktemp) err=$(mktemp)
         "$@" >"$out" 2>"$err"
         rc=$?
+        # FAKE_QM_TRUNCATE=N simulates the guest agent's output cap: any answer
+        # whose stdout exceeds N bytes comes back cut to N, silently at the
+        # agent layer (the size check in pull is what must catch it).
+        if [ -n "${FAKE_QM_TRUNCATE:-}" ]; then
+            sz=$(wc -c < "$out")
+            [ "$sz" -gt "${FAKE_QM_TRUNCATE}" ] && truncate -s "${FAKE_QM_TRUNCATE}" "$out"
+        fi
         printf '{"exited":true,"exit-code":%s,"out-data":"%s","err-data":"%s"}\n' \
             "$rc" "$(base64 < "$out" | tr -d '\n')" "$(base64 < "$err" | tr -d '\n')"
         rm -f "$out" "$err"

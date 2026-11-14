@@ -214,8 +214,11 @@ point is gone.
 
 `tests/run-tests.sh` needs no network and no live socket: it puts stub `ssh`,
 `pct` and `qm` on PATH, points a fake target at them, and exercises argument
-guards, the exit-90 path, both transports' push/pull, exit-code passthrough,
-and the size-mismatch failure. For real-host checks see `docs/human-tests.md`.
+guards, the exit-90 path, both transports' push/pull (including paths with
+spaces, single quotes and binary bytes), exit-code passthrough, the
+size-mismatch failure when the guest agent's output cap bites, and — when
+shellcheck is installed — a static pass over every script. For real-host
+checks see `docs/human-tests.md`.
 
 ## Adding commands
 

@@ -6,6 +6,9 @@
 # pair), and defines the ONLY places that talk to a host. Modules in
 # lib/modules/ build commands on top of these; nothing else opens a socket.
 
+# shellcheck shell=bash disable=SC1090
+
+# shellcheck disable=SC1007
 _libdir=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 here=$(dirname "$_libdir")
 

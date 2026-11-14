@@ -12,6 +12,7 @@
 # It never opens a connection and never installs anything system-wide.
 set -euo pipefail
 
+# shellcheck disable=SC1007
 here=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 
 ssh_config_wanted=""

@@ -11,6 +11,8 @@
 # The one host-side command that is not Proxmox-specific: it works against any
 # SSH target reachable through a control socket a human opened.
 
+# shellcheck shell=bash disable=SC2154
+
 sshq_usage() {
     printf "usage: sshq [-H <target>] <command>\n" >&2
 }

@@ -10,6 +10,9 @@
 # /usr/bin/pct and /usr/bin/qm ahead of these wrappers, so the wrappers can
 # never shadow them.
 
+# shellcheck shell=bash disable=SC1090,SC2154
+
+# shellcheck disable=SC1007
 _tools=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)
 
 case ":$PATH:" in
@@ -28,7 +31,7 @@ fi
 # works in this shell too.
 export DEFAULT_TARGET
 for _v in "${!HOST_@}" "${!SOCK_@}"; do
-    export "$_v"
+    export "${_v?}"
 done
 export AST_TARGET=${AST_TARGET:-$DEFAULT_TARGET}
 

@@ -17,6 +17,8 @@
 # transfer. Both stage through a temp file and land the file complete or not at
 # all, and print only mode and byte counts — never contents.
 
+# shellcheck shell=bash disable=SC2154
+
 push_usage() {
     printf 'usage: push [-H <target>] <vmid> <local-file|-> <remote-path> [--mode 0600] [--ct|--vm]\n' >&2
     printf 'the first argument must be a numeric VMID (container or VM)\n' >&2

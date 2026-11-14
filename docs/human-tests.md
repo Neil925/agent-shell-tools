@@ -1,9 +1,10 @@
 # Handoff: testing agent-ssh-tools against real hosts
 
 You are testing the repo at `agent-ssh-tools/` (a generalized fork of
-`pve-tools`). Everything here was verified **offline** (71 assertions against
+`pve-tools`). Everything here was verified **offline** (96 assertions against
 stub `ssh`/`pct`/`qm` — run `./tests/run-tests.sh`; it needs no network and
-must stay green). What it has NOT been tested against is a real PVE host.
+must stay green, including its `shellcheck` pass when shellcheck is
+installed). What it has NOT been tested against is a real PVE host.
 Your job is that part. Report each numbered item PASS/FAIL with exact output
 on failure.
 
@@ -68,7 +69,10 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
    a ~50 MB file (`dd if=/dev/urandom of=/tmp/big bs=1M count=50`),
    `pull <vmid> /tmp/big /tmp/big-back` — it must **fail loudly** (SIZE
    MISMATCH or the agent-cap message), never return a silently short file.
-   (A 50 MB push via filemap is fine to test too.)
+   (A 50 MB push via filemap is fine to test too.) The offline suite already
+   simulates a truncated agent answer (`FAKE_QM_TRUNCATE=100`, see
+   `tests/stubs/qm`); what only a real host can prove is the **actual cap
+   size** and whether PVE also sets `out-data-truncated` — note both.
 9. **auto-detection** — `push`/`pull` with no `--ct`/`--vm` against a CT id
    and a VM id; against a nonexistent id expect exit 1 and
    `neither a container nor a VM`.

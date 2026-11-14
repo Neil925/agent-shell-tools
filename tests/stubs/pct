@@ -11,10 +11,10 @@ case ${1:-} in
         esac
         ;;
     exec)
-        shift
-        vmid=${1:-}; shift
+        shift          # drop 'exec'
+        shift          # drop vmid
         [ "${1:-}" = -- ] || { printf 'fake pct: expected --\n' >&2; exit 2; }
-        shift
+        shift          # drop --
         if [ "${FAKE_PCT_FAIL:-0}" = 1 ]; then
             printf 'pct exec failed: container is not running\n' >&2
             exit 3

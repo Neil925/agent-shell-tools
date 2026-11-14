@@ -45,6 +45,8 @@ push_main() {
     while [ $# -gt 0 ]; do
         case $1 in
             --mode) mode=${2:-}; shift 2 ;;
+            --ct)   forced_type=ct; shift ;;
+            --vm)   forced_type=vm; shift ;;
             *)      printf 'push: unknown option %s\n' "$1" >&2; exit 2 ;;
         esac
     done

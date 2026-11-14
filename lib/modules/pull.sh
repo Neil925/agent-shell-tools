@@ -46,7 +46,9 @@ pull_main() {
     forced_type=$_opt_guesttype
     while [ $# -gt 0 ]; do
         case $1 in
-            -*) printf 'pull: unknown option %s\n' "$1" >&2; exit 2 ;;
+            --ct) forced_type=ct; shift ;;
+            --vm) forced_type=vm; shift ;;
+            -*)   printf 'pull: unknown option %s\n' "$1" >&2; exit 2 ;;
             *)
                 [ -z "$local_path" ] || { pull_usage; exit 2; }
                 local_path=$1

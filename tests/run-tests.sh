@@ -204,6 +204,14 @@ check "push vm: quoted remote path landed" cmp -s "$scratch/it's-src.txt" "$sp/i
 try "$root/bin/pct" 103 "echo done > \"$sp/quoted out\"; cat \"$sp/quoted out\""
 want_rc 'pct: far-side quoting with spaces' 0
 
+try "$root/bin/push" 103 "$scratch/src.txt" "$scratch/money\$ho\$name.conf"
+want_rc 'push ct: $ in remote path stays literal through every layer' 0
+check 'push ct: literal $ path landed' cmp -s "$scratch/src.txt" "$scratch/money\$ho\$name.conf"
+try "$root/bin/pull" --vm 201 "$scratch/src.txt" "$scratch/money\$back.conf" --vm
+want_rc 'pull vm: trailing --vm flag accepted' 0
+try "$root/bin/push" 103 "$scratch/src.txt" "$scratch/trailing-ct.conf" --ct --mode 0600
+want_rc 'push ct: trailing --ct wins over the probe' 0
+
 echo
 echo "== binary bytes ride both transports =="
 head -c 4096 /dev/urandom > "$scratch/blob.bin"

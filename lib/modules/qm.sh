@@ -29,7 +29,7 @@
 
 qm_usage() {
     printf "usage: qm [-H <target>] <vmid> '<command>'    e.g.  qm 101 'apt update'\n" >&2
-    printf 'the first argument must be a numeric VMID; this is agent-ssh-tools, not Proxmox qm\n' >&2
+    printf 'the first argument must be a numeric VMID; this is agent-shell-tools, not Proxmox qm\n' >&2
     printf 'requires the QEMU guest agent: agent=1 in the VM config, qemu-guest-agent running inside\n' >&2
 }
 

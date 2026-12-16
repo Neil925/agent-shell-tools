@@ -2,7 +2,7 @@
 # Sourced, never run directly.
 #
 # Resolves the repo even when the caller reached us through a symlink in
-# ~/.local/bin, loads agent-ssh-tools.conf, resolves the target (host + socket
+# ~/.local/bin, loads agent-shell-tools.conf, resolves the target (host + socket
 # pair), and defines the ONLY places that talk to a host. Modules in
 # lib/modules/ build commands on top of these; nothing else opens a socket.
 
@@ -17,18 +17,18 @@ die() {
     exit 1
 }
 
-# Config precedence: environment > agent-ssh-tools.conf > agent-ssh-tools.conf.example.
+# Config precedence: environment > agent-shell-tools.conf > agent-shell-tools.conf.example.
 # Both conf files assign as ${VAR:-default}, so an exported variable still wins.
 _conf=""
-if [ -f "$here/agent-ssh-tools.conf" ]; then
-    _conf="$here/agent-ssh-tools.conf"
-elif [ -f "$here/agent-ssh-tools.conf.example" ]; then
-    _conf="$here/agent-ssh-tools.conf.example"
-    printf '%s: using the example target; copy agent-ssh-tools.conf.example to agent-ssh-tools.conf\n' "${0##*/}" >&2
+if [ -f "$here/agent-shell-tools.conf" ]; then
+    _conf="$here/agent-shell-tools.conf"
+elif [ -f "$here/agent-shell-tools.conf.example" ]; then
+    _conf="$here/agent-shell-tools.conf.example"
+    printf '%s: using the example target; copy agent-shell-tools.conf.example to agent-shell-tools.conf\n' "${0##*/}" >&2
 fi
 if [ -n "$_conf" ]; then . "$_conf"; fi
 
-: "${DEFAULT_TARGET:?DEFAULT_TARGET is unset: copy agent-ssh-tools.conf.example to agent-ssh-tools.conf}"
+: "${DEFAULT_TARGET:?DEFAULT_TARGET is unset: copy agent-shell-tools.conf.example to agent-shell-tools.conf}"
 
 # A module is lib/modules/<name>.sh defining <name>_main (plus transports other
 # modules may reuse). bin/<name> is always: load common, load_module, call main.
@@ -77,7 +77,7 @@ resolve_target() {
     TARGET_HOST=${!v:-}
     TARGET_SOCK=${!w:-}
     if [ -z "$TARGET_HOST" ] || [ -z "$TARGET_SOCK" ]; then
-        printf '%s: no target %s: define HOST_%s and SOCK_%s in agent-ssh-tools.conf\n' \
+        printf '%s: no target %s: define HOST_%s and SOCK_%s in agent-shell-tools.conf\n' \
             "${0##*/}" "$t" "$t" "$t" >&2
         exit 2
     fi

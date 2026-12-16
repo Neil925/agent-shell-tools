@@ -1,6 +1,6 @@
-# Handoff: testing agent-ssh-tools against real hosts
+# Handoff: testing agent-shell-tools against real hosts
 
-You are testing the repo at `agent-ssh-tools/` (a generalized fork of
+You are testing the repo at `agent-shell-tools/` (a generalized fork of
 `pve-tools`). Everything here was verified **offline** (96 assertions against
 stub `ssh`/`pct`/`qm` — run `./tests/run-tests.sh`; it needs no network and
 must stay green, including its `shellcheck` pass when shellcheck is
@@ -26,10 +26,10 @@ which a numeric id is, unless `--ct`/`--vm` is given.
 ## Setup on the test machine
 
 ```
-cd agent-ssh-tools
+cd agent-shell-tools
 ./tests/run-tests.sh                 # must be all green before real-host work
 ./setup.sh                           # symlinks, socket dir, bashrc line
-$EDITOR agent-ssh-tools.conf         # HOST_pve=root@<your pve>, SOCK_pve=...
+$EDITOR agent-shell-tools.conf         # HOST_pve=root@<your pve>, SOCK_pve=...
 ./setup.sh --ssh-config              # optional; tested in item 10
 ssh -M -S ~/.ssh/sockets/pve.sock -fN root@<your pve>   # YOU open this, once
 ```
@@ -88,7 +88,7 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
     usual, not via these tools) with `~/.local/bin` in PATH: `pct list` must
     reach **the real binary** — `/usr/sbin/pct` on PVE 9, verify with
     `command -v pct` (PATH is appended, real binary wins) and even if
-    shadowed, this repo's `pct list` exits 2 with a "this is agent-ssh-tools"
+    shadowed, this repo's `pct list` exits 2 with a "this is agent-shell-tools"
     message rather than doing anything. Same two checks for `qm status`.
 13. **multi-target** — add a second, plain-Linux target (any sshd box, no
     Proxmox) to the conf, open its socket, then `sshq -H <that> 'uname -a'`

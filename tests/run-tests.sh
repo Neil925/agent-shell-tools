@@ -12,7 +12,7 @@ set -uo pipefail
 
 tests=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 root=$(dirname "$tests")
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-ssh-tools-tests.XXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-shell-tools-tests.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
 export PATH="$tests/stubs:$PATH"
@@ -54,14 +54,14 @@ check() {  # desc command... — plain file assertions
 
 echo "== syntax =="
 for f in "$root"/bin/* "$root"/lib/common.sh "$root"/lib/modules/*.sh \
-         "$root"/ssh-env.sh "$root"/setup.sh "$tests/run-tests.sh" "$tests"/stubs/*; do
+         "$root"/shell-env.sh "$root"/setup.sh "$tests/run-tests.sh" "$tests"/stubs/*; do
     check "bash -n: ${f#"$root"/}" bash -n "$f"
 done
 if command -v shellcheck >/dev/null 2>&1; then
     check 'shellcheck: clean at warning level' \
         env LANG=C.UTF-8 shellcheck -S warning -e SC1091 \
         "$root"/bin/* "$root"/lib/common.sh "$root"/lib/modules/*.sh \
-        "$root"/setup.sh "$root"/ssh-env.sh "$tests/run-tests.sh" "$tests"/stubs/*
+        "$root"/setup.sh "$root"/shell-env.sh "$tests/run-tests.sh" "$tests"/stubs/*
 else
     printf 'SKIP  shellcheck not installed: static pass skipped\n'
 fi

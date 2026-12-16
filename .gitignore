@@ -1,5 +1,5 @@
 # Per-machine config: real host addresses and socket paths live here, never in git.
-agent-ssh-tools.conf
+agent-shell-tools.conf
 
 # Scratch area for files being staged into guests. Contents are transient.
 stage/

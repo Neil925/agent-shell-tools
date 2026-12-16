@@ -1,4 +1,4 @@
-# agent-ssh-tools
+# agent-shell-tools
 
 Five commands that run work on a remote host and its guests, over an SSH
 control socket that **a human** opened. The original set targeted a Proxmox
@@ -38,7 +38,7 @@ silently stops working.
 
 ## Targets
 
-A target is a name with a host and a socket. `agent-ssh-tools.conf` (per
+A target is a name with a host and a socket. `agent-shell-tools.conf` (per
 machine, gitignored) holds the registry:
 
 ```
@@ -59,12 +59,12 @@ speaks SSH — Proxmox is only required for the `pct`/`qm` modules, because
 ## Layout
 
 ```
-agent-ssh-tools/
+agent-shell-tools/
 ├── README.md
-├── ssh-env.sh                  source it to put bin/ on PATH
+├── shell-env.sh                  source it to put bin/ on PATH
 ├── setup.sh                    symlinks + bashrc line + dirs; idempotent; --ssh-config
-├── agent-ssh-tools.conf        real hosts + socket paths — gitignored
-├── agent-ssh-tools.conf.example placeholders — committed
+├── agent-shell-tools.conf        real hosts + socket paths — gitignored
+├── agent-shell-tools.conf.example placeholders — committed
 ├── lib/
 │   ├── common.sh               target registry + the one function that talks to a host
 │   └── modules/                one file per command; lib/modules/sshq.sh and friends
@@ -79,10 +79,10 @@ agent-ssh-tools/
 ## Setup
 
 ```
-git clone https://github.com/Neil925/agent-ssh-tools.git
-cd agent-ssh-tools
+git clone https://github.com/Neil925/agent-shell-tools.git
+cd agent-shell-tools
 ./setup.sh
-$EDITOR agent-ssh-tools.conf        # targets: HOST_x, SOCK_x
+$EDITOR agent-shell-tools.conf        # targets: HOST_x, SOCK_x
 ```
 
 Optional, closes the loop for plain ssh too — `./setup.sh --ssh-config`
@@ -90,10 +90,10 @@ appends a marked block to `~/.ssh/config` so a bare `ssh root@pve` reuses the
 master a human opened:
 
 ```
-# >>> agent-ssh-tools >>>
+# >>> agent-shell-tools >>>
 Host pve.example.internal
     ControlPath ~/.ssh/sockets/pve.sock
-# <<< agent-ssh-tools <<<
+# <<< agent-shell-tools <<<
 ```
 
 `ControlMaster auto` stays deliberately **off**: with it on, a client can
@@ -139,7 +139,7 @@ heredocs.
 These wrappers share names with Proxmox's own binaries, deliberately, because
 that is the shape people reach for. Two guards keep it honest:
 
-- `setup.sh` and `ssh-env.sh` put this directory at the **end** of PATH, so on
+- `setup.sh` and `shell-env.sh` put this directory at the **end** of PATH, so on
   a genuine Proxmox host `/usr/sbin/pct` and `/usr/sbin/qm` win.
 - both refuse unless argument 1 is numeric, so `pct list` or `qm list` fails
   loudly instead of quietly doing something else.
@@ -186,7 +186,7 @@ complete or not at all, and prints only mode and byte counts — never contents.
 
 ## Secrets
 
-- `agent-ssh-tools.conf` is gitignored; the committed example has placeholders.
+- `agent-shell-tools.conf` is gitignored; the committed example has placeholders.
 - `stage/` is gitignored. A secret belongs in a staged file with mode 0600, or
   typed by a human. Never in a command line, a README, or chat.
 - Neither `push` nor `pull` prints file contents, so piping a secret through

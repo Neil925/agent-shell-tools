@@ -1,6 +1,6 @@
-# ssh-env.sh — source this to get sshq, pct, qm, push and pull on PATH.
+# shell-env.sh — source this to get sshq, pct, qm, push and pull on PATH.
 #
-#   . /path/to/agent-ssh-tools/ssh-env.sh
+#   . /path/to/agent-shell-tools/shell-env.sh
 #
 # Normally unnecessary: setup.sh symlinks the commands into ~/.local/bin,
 # which is already on PATH. Use this for a shell that does not have them, or for
@@ -21,10 +21,10 @@ case ":$PATH:" in
 esac
 export PATH
 
-if [ -f "$_tools/agent-ssh-tools.conf" ]; then
-    . "$_tools/agent-ssh-tools.conf"
-elif [ -f "$_tools/agent-ssh-tools.conf.example" ]; then
-    . "$_tools/agent-ssh-tools.conf.example"
+if [ -f "$_tools/agent-shell-tools.conf" ]; then
+    . "$_tools/agent-shell-tools.conf"
+elif [ -f "$_tools/agent-shell-tools.conf.example" ]; then
+    . "$_tools/agent-shell-tools.conf.example"
 fi
 
 # Export every target pair so a plain `ssh -S "$SOCK_pve" -O check "$HOST_pve"`

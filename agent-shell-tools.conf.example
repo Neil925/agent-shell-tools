@@ -1,5 +1,5 @@
-# agent-ssh-tools.conf.example — copy to agent-ssh-tools.conf and fill in.
-# agent-ssh-tools.conf is gitignored: real hostnames and socket paths live there.
+# agent-shell-tools.conf.example — copy to agent-shell-tools.conf and fill in.
+# agent-shell-tools.conf is gitignored: real hostnames and socket paths live there.
 #
 # A target is a name plus one HOST_<name>/SOCK_<name> pair. Commands pick a
 # target with -H <name>; with no -H they use $AST_TARGET if exported, else

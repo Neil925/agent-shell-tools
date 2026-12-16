@@ -7,7 +7,7 @@
 #   pull 101 /etc/app/settings.yml                      # a full VM
 #
 # With no local path the file lands in ./stage/<basename>, which
-# agent-ssh-tools creates and gitignores.
+# agent-shell-tools creates and gitignores.
 #
 # This is how a big remote file gets read properly: the panel can only show you
 # a screenful at a time and re-shows its whole scrollback on every read. Pull the

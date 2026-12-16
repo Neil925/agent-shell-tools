@@ -24,7 +24,7 @@
 
 pct_usage() {
     printf "usage: pct [-H <target>] <vmid> '<command>'    e.g.  pct 103 'ls -l /root'\n" >&2
-    printf 'the first argument must be a numeric VMID; this is agent-ssh-tools, not Proxmox pct\n' >&2
+    printf 'the first argument must be a numeric VMID; this is agent-shell-tools, not Proxmox pct\n' >&2
 }
 
 # --- transports (container side) ---------------------------------------------

@@ -92,6 +92,31 @@ pct 100 'curl -sk -o /dev/null -w "%{http_code}\n" https://127.0.0.1/ -H "Host: 
 pct 100 'curl -sk "https://127.0.0.1/search?q=test&format=json" -H "Host: app.example.internal" | head -c 300'
 ```
 
+## Multi-step work with state
+
+When steps build on each other, don't re-`cd` and re-chain with `&&` every
+call — use one `ast` session:
+
+```
+ast up                                  # or: ast up -H local / -H pve
+ast 'cd /root/stack'
+ast 'docker compose config --quiet && echo ok'
+ast --timeout 600 'docker compose build app'
+ast 'docker compose up -d'
+ast 'docker compose logs --tail 30 app'   # same cwd, every time
+```
+
+Local pipes and exit codes behave like a local shell:
+
+```
+ast 'ps aux' | grep -c nginx
+printf 'payload\n' | ast 'cat > /tmp/x'
+ast 'test -f /tmp/x' && echo arrived
+```
+
+A human can watch the whole transcript live: `ast attach` (detach: Ctrl-B
+then D). `ast status` shows target, liveness and the session's cwd.
+
 ## Read-only against a running stack, writes by a human
 
 Reviewing another container is safe and routine:

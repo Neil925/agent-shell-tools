@@ -1,19 +1,25 @@
 # Handoff: testing agent-shell-tools against real hosts
 
 You are testing the repo at `agent-shell-tools/` (a generalized fork of
-`pve-tools`). Everything here was verified **offline** (96 assertions against
-stub `ssh`/`pct`/`qm` — run `./tests/run-tests.sh`; it needs no network and
-must stay green, including its `shellcheck` pass when shellcheck is
-installed). What it has NOT been tested against is a real PVE host.
+`pve-tools`). Everything here was verified **offline** (170 assertions against
+stub `ssh`/`pct`/`qm`/`tmux` — run `./tests/run-tests.sh`; it needs no network
+and must stay green, including its `shellcheck` pass when shellcheck is
+installed; the `ast` protocol was additionally verified against real tmux
+3.4 locally). What it has NOT been tested against is a real PVE host.
 Your job is that part. Report each numbered item PASS/FAIL with exact output
 on failure.
 
 ## What this tool is, in one paragraph
 
-Five commands — `sshq`, `pct`, `qm`, `push`, `pull` — run work on a remote
-host and its guests over an SSH **ControlMaster socket that a human opens
-first**. The scripts never authenticate and never open a connection: no live
-master means exit 90 plus a printed `ssh -M -S ... -fN ...` hint. `pct` wraps
+Six commands — `ast`, `sshq`, `pct`, `qm`, `push`, `pull` — run work on a
+remote host and its guests over an SSH **ControlMaster socket that a human
+opens first**. The scripts never authenticate and never open a connection: no
+live master means exit 90 plus a printed `ssh -M -S ... -fN ...` hint. `ast`
+keeps ONE persistent shell session (tmux underneath, target `local` = the
+machine you're on): commands run as complete reviewed strings, streams and
+exit codes round-trip faithfully through nonce files fetched over the socket,
+state (`cd`, `export`) persists between calls, and `ast attach` lets a human
+watch the pane. `pct` wraps
 Proxmox `pct exec <vmid> -- sh -c`; `qm` wraps `qm guest exec` (QEMU guest
 agent — needs `agent=1` in the VM config and `qemu-guest-agent` inside the
 guest) and decodes the agent's JSON answer (out-data/err-data base64,
@@ -34,8 +40,10 @@ $EDITOR agent-shell-tools.conf         # HOST_pve=root@<your pve>, SOCK_pve=...
 ssh -M -S ~/.ssh/sockets/pve.sock -fN root@<your pve>   # YOU open this, once
 ```
 
+`ast` (items 15–19) needs `tmux` installed on the machine you run it from.
+
 Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
-(client and host).
+(client and host), `tmux -V`.
 
 ## Checklist
 
@@ -97,6 +105,33 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
 14. **nothing ever authenticates interactively** — with no master open for ANY
     target, run every command with a timeout: all must exit 90 within ~1s, no
     password prompts, no hanging (`BatchMode=yes` is baked into `sock_ssh`).
+
+### `ast` on the real machine / host
+
+15. **ast local basics** — `ast up -H local`; state: `ast 'cd /etc'` then
+    `ast 'pwd'` → `/etc`; `ast 'FOO=bar'` then `ast 'echo $FOO'` → `bar`;
+    pipe: `ast 'whoami' | grep -o .` behaves like a local pipeline; stdin:
+    `printf x | ast 'cat'` → `x`; `ast 'echo o; echo e >&2; (exit 9)'` →
+    stdout `o`, stderr `e`, exit 9. `ast status` must show `cwd=/etc`.
+    `ast attach` in another terminal: the pane must show a CLEAN transcript
+    (no echoed input lines — `stty -echo` — and no shell prompts); detach
+    Ctrl-B d. Finish: `ast down`.
+16. **ast remote through the master** — `ast up -H pve` must NOT prompt or
+    authenticate (it rides the human's socket via `ssh -tt`); then items-15
+    state/pipe/rc checks against the remote session; `ast status` shows
+    `host=` and the session cwd.
+17. **Ctrl-C semantics** — `ast --timeout 1 'sleep 30'`: exits 124 after ~1s
+    with the Ctrl-C note, then `ast 'echo ok'` answers IMMEDIATELY (the sleep
+    must be dead, the session alive — this is the real-tty behavior the
+    offline stub cannot emulate; note the delay if any).
+18. **socket death mid-session** — with a REMOTE session up, close the master
+    (`ssh -S $SOCK -O exit host`). Next `ast 'echo x'` must fail fast and
+    honestly: 90 (master check) or 91 (session already gone) — report which,
+    and that it neither hung nor prompted. Reopen the master; `ast up` again.
+19. **exit and residue** — `ast 'exit 3'` → exit 3, next call 91, `ast up`
+    works again; after timeouts and exits, `ls` the session workdir
+    (`~/.ast-tmp` on the remote, `${TMPDIR:-/tmp}/agent-shell-tools-<uid>`
+    local) — no nonce files should accumulate across clean runs.
 
 ## Report format
 

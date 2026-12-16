@@ -1,11 +1,13 @@
 # agent-shell-tools
 
-Five commands that run work on a remote host and its guests, over an SSH
+Six commands that run work on a remote host and its guests, over an SSH
 control socket that **a human** opened. The original set targeted a Proxmox
 box; nothing in the core is Proxmox-specific — `pct`, `qm` and friends are
 just modules on top of one SSH socket.
 
 ```
+ast  'whoami' | grep -o neil      # persistent session: pipes, rc and stdout
+                                  # behave exactly like a local shell
 sshq 'df -h /'
 pct  103 'ls -l /root'          # LXC container on a Proxmox target
 qm   101 'apt update'           # full VM on a Proxmox target (guest agent)
@@ -55,6 +57,8 @@ Every command takes `-H <target>`; without it, `$AST_TARGET` or
 `DEFAULT_TARGET` decides. The host behind the socket can be anything that
 speaks SSH — Proxmox is only required for the `pct`/`qm` modules, because
 `pct` and `qm` themselves are Proxmox commands running on that host.
+`local` is reserved for `ast`: this machine, no HOST/SOCK pair, no socket
+needed.
 
 ## Layout
 
@@ -67,12 +71,13 @@ agent-shell-tools/
 ├── agent-shell-tools.conf.example placeholders — committed
 ├── lib/
 │   ├── common.sh               target registry + the one function that talks to a host
-│   └── modules/                one file per command; lib/modules/sshq.sh and friends
-├── bin/{sshq,pct,qm,push,pull} three lines each: load core, load module, run
+│   └── modules/                one file per command; lib/modules/ast.sh and friends
+├── bin/{ast,sshq,pct,qm,push,pull}  three lines each: load core, load module, run
 ├── docs/patterns.md            recipes, and the panel traps this removes
 ├── docs/modules.md             how to add a command — one file, one entrypoint
+├── docs/permissions.md         permission rules + payload-grammar hook wiring
 ├── docs/human-tests.md         checklist for verifying against a real host
-├── tests/run-tests.sh          offline test suite against stub ssh/pct/qm
+├── tests/run-tests.sh          offline test suite against stub ssh/pct/qm/tmux
 └── stage/                      files being pushed in — gitignored, created on setup
 ```
 
@@ -84,6 +89,9 @@ cd agent-shell-tools
 ./setup.sh
 $EDITOR agent-shell-tools.conf        # targets: HOST_x, SOCK_x
 ```
+
+One dependency, only for `ast`: `tmux` on the machine the session runs on
+(`apt install tmux`). The other five commands need nothing but ssh.
 
 Optional, closes the loop for plain ssh too — `./setup.sh --ssh-config`
 appends a marked block to `~/.ssh/config` so a bare `ssh root@pve` reuses the
@@ -121,6 +129,7 @@ The master survives until it is closed or the host reboots. Check with
 
 | Command | What it does |
 |---|---|
+| `ast up [-H t]` · `ast '<cmd>'` | runs `<cmd>` in a **persistent shell session** — `cd`, `export`, everything survives between calls; `down`/`status`/`attach` manage the session |
 | `sshq [-H t] '<cmd>'` | runs `<cmd>` in a shell on the **host** |
 | `pct [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **container** |
 | `qm [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **VM**, via the QEMU guest agent |
@@ -133,6 +142,40 @@ heredocs.
 
 `push`/`pull` route themselves: the numeric id is probed against the host
 (`pct status`, else `qm status`) unless `--ct`/`--vm` says otherwise.
+
+## The persistent session: `ast`
+
+`ast` gives you one standing shell — on a target host or on this machine
+(`ast up -H local`) — where state survives: `ast 'cd /var/log'` then
+`ast 'pwd'` prints `/var/log`. And it behaves like a local command:
+
+```
+ast 'whoami' | grep -o neil        # local pipes, real stdout
+ast 'make' --timeout 600           # long commands get a longer leash
+printf data | ast 'cat > /tmp/f'   # stdin arrives too
+ast 'test -f /tmp/f' && echo yes   # the exit code is the payload's exit code
+```
+
+The agent never sees the machinery (that's the point): under the hood one
+tmux session runs each call as a brace group with the streams redirected to
+nonce files, and the wrapper fetches those files back — over the control
+socket for remote targets, directly for `local`. No pane scraping, no prompt
+parsing, no scrollback limit: binary stays byte-exact, stdout and stderr stay
+separate, and arbitrary output sizes stay intact. The pane exists so a human
+can `ast attach` and watch everything the session does, un-buffered.
+
+Two semantic edges worth knowing:
+
+- **bare `exit` in a payload** returns its exit code faithfully (a per-call
+  EXIT trap writes the result marker), and the session ends. The next call
+  says 91 and `ast up` restarts it.
+- **timeout** sends Ctrl-C into the session first — the running command dies,
+  the session survives — then exits 124.
+
+`ast` needs `tmux` (the other five commands do not). And it is **ergonomics,
+not enforcement**: the session executes whatever payload it is handed. Safety
+comes from the permission layer around it (`docs/permissions.md`) and from
+far-side RBAC — not from the wrapper.
 
 ## `pct` and `qm`, and the real `pct` and `qm`
 
@@ -197,28 +240,33 @@ complete or not at all, and prints only mode and byte counts — never contents.
 | Code | Meaning |
 |---|---|
 | 90 | no live master socket — a human must open it |
-| 2 | usage error: bad flags, non-numeric VMID, unknown target |
+| 91 | the `ast` session is down or gone (`ast up` to start, human re-opens the socket if the target is remote) |
+| 124 | `ast` payload exceeded its timeout; Ctrl-C was sent to the session first |
+| 3 | `ast` needs tmux and it is not installed |
+| 2 | usage error: bad flags, non-numeric VMID, unknown target, payloads ending in `&`, `\|` or `\` |
 | 1 | local failure (missing file, size mismatch, bad `--mode`, id is neither CT nor VM, guest agent down) |
 | other | the remote command's own status, passed through (for `qm`: the **guest's** status, decoded from the agent's JSON) |
 
 ## Not here, on purpose
 
-No connection handling, no credentials, no interactive shell wrapper, no writes
-to Proxmox configuration. Changing a running stack stays a human decision; these
-commands make the human's typing cheaper, not optional. Interactive consoles
-(`qm terminal`, `pct console`, `su -`) stay outside too: the moment an agent is
-typing into a screen instead of passing a reviewed command, this design's whole
-point is gone.
+No connection handling, no credentials, no writes to Proxmox configuration.
+Changing a running stack stays a human decision; these commands make the
+human's typing cheaper, not optional. Interactive consoles (`qm terminal`,
+`pct console`, `su -`) stay outside too. The line `ast` does not cross: every
+call is still one **complete, reviewable command string** and output comes
+back as data, never as a screen to re-read. Nobody in this design types
+keystrokes into a pane and guesses what happened.
 
 ## Tests
 
 `tests/run-tests.sh` needs no network and no live socket: it puts stub `ssh`,
-`pct` and `qm` on PATH, points a fake target at them, and exercises argument
-guards, the exit-90 path, both transports' push/pull (including paths with
-spaces, single quotes and binary bytes), exit-code passthrough, the
-size-mismatch failure when the guest agent's output cap bites, and — when
-shellcheck is installed — a static pass over every script. For real-host
-checks see `docs/human-tests.md`.
+`pct`, `qm` and `tmux` on PATH, points a fake target at them, and exercises
+argument guards, the exit-90 path, both transports' push/pull (including
+paths with spaces, single quotes and binary bytes), exit-code passthrough,
+the size-mismatch failure when the guest agent's output cap bites, the full
+`ast` protocol (streams, state, stdin, timeout, session death, remote target),
+and — when shellcheck is installed — a static pass over every script. For
+real-host checks see `docs/human-tests.md`.
 
 ## Adding commands
 

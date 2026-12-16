@@ -51,7 +51,11 @@ transports). It defines:
 
 ## Rules the core enforces by convention
 
-- **Only `sock_ssh` talks to the host.** A module never calls `ssh` itself.
+- **Only `sock_ssh` talks to the host** — with one documented exception:
+  `ast`'s session spawn (`tmux new-session ... ssh -tt -S ...`), because a
+  ControlMaster multiplexed session needs its own `ssh` call shape. It is one
+  call site in `_ast_up`, it still resolves through `resolve_target`/
+  `require_master`, and every fetch/poll `ast` does goes through `sock_ssh`.
 - **Commands take one argument string in single quotes**; quote it into the
   remote with `rq`, never by hand. Compose remote scripts with a heredoc the
   way `pct_push_stream` does — the bytes of the script are then local, the
@@ -60,7 +64,21 @@ transports). It defines:
   this reason).
 - **Exit codes**: 90 no live master (from `require_master`), 2 usage, 1 local
   failure, anything else is the remote command's own status passed through.
-- **Never print file contents**, never open a connection, never touch a tty.
+  `ast` extends the contract with 3 (tmux missing), 91 (session down) and 124
+  (timeout, after Ctrl-C).
+- **Never print file contents**, never open a connection, never touch a tty —
+  the single sanctioned tty is the `ast` tmux session itself: the agent never
+  reads the pane (streams round-trip through nonce files); only a human who
+  runs `ast attach` looks at the screen.
+
+## Session state, not just calls
+
+`ast` is the first module with state between invocations: a tmux session plus
+a state file (`$AST_STATE_FILE`, default under `$XDG_CONFIG_HOME`). The
+pattern to copy if you ever need another: state written once at `up`, read
+per call, every failure path exits with the documented code rather than
+guessing, and the readiness probe at `up` time means a broken session never
+pretends to be up.
 
 ## Help
 

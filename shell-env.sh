@@ -1,4 +1,4 @@
-# shell-env.sh — source this to get sshq, pct, qm, push and pull on PATH.
+# shell-env.sh — source this to get ast, sshq, pct, qm, push and pull on PATH.
 #
 #   . /path/to/agent-shell-tools/shell-env.sh
 #

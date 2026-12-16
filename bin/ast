@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# ast — one persistent shell session; commands run inside it like local ones.
+# The logic lives in lib/modules/ast.sh; run it with no arguments for usage.
+set -euo pipefail
+
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+
+load_module ast
+ast_main "$@"

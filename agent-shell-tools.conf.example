@@ -17,3 +17,6 @@ SOCK_pve=${SOCK_pve:-$HOME/.ssh/sockets/pve.sock}
 # Any other host reached the same way (plain Linux, no Proxmox needed):
 # HOST_home=${HOST_home:-admin@home.example.internal}
 # SOCK_home=${SOCK_home:-$HOME/.ssh/sockets/home.sock}
+
+# `local` is a reserved target name for ast: the machine you are on. It needs
+# no HOST_/SOCK_ pair — `ast up -H local` (or DEFAULT_TARGET=local) just works.

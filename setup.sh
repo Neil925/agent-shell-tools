@@ -30,7 +30,7 @@ install -d -m 700 "$sockdir"
 echo "socket dir   $sockdir"
 
 install -d "$bindir"
-for cmd in sshq pct qm push pull; do
+for cmd in ast sshq pct qm push pull; do
     ln -sfn "$here/bin/$cmd" "$bindir/$cmd"
     echo "linked       $bindir/$cmd"
 done

@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# fake tmux for the offline suite. A "session" is a bash reading commands
+# from a FIFO, so send-keys semantics match a tty: text lands in the line
+# buffer and only executes when Enter writes the newline. Implements exactly
+# the calls lib/modules/ast.sh makes: new-session, send-keys, has-session,
+# kill-session, display-message (unsupported on purpose).
+# FAKE_TMUX_DIR is required and owned by the caller's scratch dir.
+set -u
+dir=${FAKE_TMUX_DIR:?stub tmux needs FAKE_TMUX_DIR}
+cmd=${1:-}; shift || true
+
+# A dead session bash can linger as a ZOMBIE in a container (no init reaper),
+# and kill -0 happily reports zombies as alive — check /proc state too.
+sd_alive() {
+    local p
+    p=$(cat "$1/pid" 2>/dev/null) || return 1
+    kill -0 "$p" 2>/dev/null || return 1
+    [ "$(cut -d' ' -f3 "/proc/$p/stat" 2>/dev/null)" != Z ] || return 1
+    return 0
+}
+
+case $cmd in
+    new-session)
+        name="" sesscmd=""
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -d) shift ;;
+                -s) name=${2:-}; shift 2 ;;
+                -c) shift 2 ;;
+                -x|-y) shift 2 ;;
+                --) shift; break ;;
+                *) break ;;
+            esac
+        done
+        sesscmd=$*
+        [ -n "$name" ] || { printf 'fake tmux: no session name\n' >&2; exit 2; }
+        sd=$dir/$name
+        if sd_alive "$sd"; then
+            printf 'duplicate session: %s\n' "$name" >&2
+            exit 1
+        fi
+        # stale files from a dead session (payload exit, kill -9): clear them
+        rm -rf "$sd"
+        mkdir -p "$sd"
+        mkfifo "$sd/in"
+        # persistent writer keeps the FIFO open between send-keys; exits once
+        # the session directory is gone (kill-session or suite teardown).
+        # fds 0/1/2 must not stay attached to the caller's pipes or the
+        # caller's $(...) capture would block forever.
+        ( while [ -d "$sd" ]; do sleep 1; done >"$sd/in" ) </dev/null >/dev/null 2>&1 &
+        # session leader: $$ into the pidfile, INT ignored so C-c interrupts
+        # commands without killing the shell (what a tty bash effectively does)
+        setsid sh -c "echo \$\$ >'$sd/pid'; trap '' INT; exec bash -c \"$sesscmd\"" \
+            <"$sd/in" >"$sd/pane" 2>&1 &
+        # block until the session announced itself, so the caller's very next
+        # has-session/send-keys never races the spawn
+        for _i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            [ -f "$sd/pid" ] && break
+            sleep 0.05
+        done
+        exit 0
+        ;;
+    send-keys)
+        target="" literal=""
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -t) target=${2:-}; shift 2 ;;
+                -l) literal=1; shift ;;
+                *) break ;;
+            esac
+        done
+        sd=$dir/${target#*:}
+        [ -d "$sd" ] || { printf 'no session: %s\n' "$target" >&2; exit 1; }
+        # never write into a FIFO nobody will read: dead session = error,
+        # not a blocked open forever
+        sd_alive "$sd" || { printf 'no session: %s\n' "$target" >&2; exit 1; }
+        if [ -n "$literal" ]; then
+            printf '%s' "$*" >>"$sd/in"
+        else
+            case ${1:-} in
+                Enter) printf '\n' >>"$sd/in" ;;
+                C-c)
+                    if [ -f "$sd/pid" ]; then
+                        p=$(cat "$sd/pid")
+                        kill -INT -"$p" 2>/dev/null || kill -INT "$p" 2>/dev/null || true
+                    fi ;;
+                *) printf 'fake tmux: unsupported key %s\n' "${1:-}" >&2; exit 1 ;;
+            esac
+        fi
+        exit 0
+        ;;
+    has-session)
+        target=""
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -t) target=${2:-}; shift 2 ;;
+                *) break ;;
+            esac
+        done
+        sd=$dir/${target#*:}
+        if sd_alive "$sd"; then
+            exit 0
+        fi
+        printf 'no session: %s\n' "$target" >&2
+        exit 1
+        ;;
+    kill-session)
+        target=""
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -t) target=${2:-}; shift 2 ;;
+                *) break ;;
+            esac
+        done
+        sd=$dir/${target#*:}
+        if [ -f "$sd/pid" ]; then
+            p=$(cat "$sd/pid")
+            kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+        fi
+        rm -rf "$sd"
+        exit 0
+        ;;
+    display-message)
+        # no pane introspection in the stub; ast guards this call with || true
+        exit 1
+        ;;
+    *)
+        printf 'fake tmux: unexpected args: %s\n' "$*" >&2
+        exit 127
+        ;;
+esac

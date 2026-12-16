@@ -1,27 +1,40 @@
 #!/usr/bin/env bash
 # fake ssh — stands in for a live control socket, for offline tests only.
-# Understands exactly the two forms lib/common.sh uses:
+# Understands exactly the forms lib/common.sh and ast use:
 #   ssh -S <sock> -O check <host>
 #   ssh -S <sock> -T -o BatchMode=yes -o ConnectTimeout=5 <host> <command...>
-# The "remote" command runs locally through bash, so pct/qm stubs can answer.
+#   ssh -tt -S <sock> -o BatchMode=yes <host> <session command>   (ast)
+# -S may appear anywhere among the flags, like real ssh. The "remote" command
+# runs locally through bash, so pct/qm stubs can answer.
 # FAKE_SSH_DOWN=1 makes the master look dead (drives the exit-90 path).
-if [ "${1:-}" = -S ]; then
-    shift 2
-    if [ "${1:-}" = -O ]; then
-        [ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
-        exit 0
+saw_S=0
+a=()
+while [ $# -gt 0 ]; do
+    if [ "$1" = -S ]; then
+        saw_S=1
+        shift 2
+        continue
     fi
-    while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do
-        case $1 in
-            -T) shift ;;
-            -o) shift 2 ;;
-            *)  printf 'fake ssh: unknown option %s\n' "$1" >&2; exit 255 ;;
-        esac
-    done
-    shift                       # <host>
-    [ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
-    bash -c "$*"
-    exit $?
+    a+=("$1")
+    shift
+done
+if [ "$saw_S" -ne 1 ]; then
+    printf 'fake ssh: unexpected args: %s\n' "${a[*]}" >&2
+    exit 255
 fi
-printf 'fake ssh: unexpected args: %s\n' "$*" >&2
-exit 255
+set -- "${a[@]}"
+if [ "${1:-}" = -O ]; then
+    [ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
+    exit 0
+fi
+while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do
+    case $1 in
+        -T|-tt) shift ;;
+        -o) shift 2 ;;
+        *)  printf 'fake ssh: unknown option %s\n' "$1" >&2; exit 255 ;;
+    esac
+done
+shift                       # <host>
+[ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
+bash -c "$*"
+exit $?

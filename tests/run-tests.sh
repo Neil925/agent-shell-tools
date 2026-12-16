@@ -13,7 +13,7 @@ set -uo pipefail
 tests=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 root=$(dirname "$tests")
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-shell-tools-tests.XXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+trap 'kill $(cat "$scratch"/tmux/*/pid 2>/dev/null) 2>/dev/null; rm -rf "$scratch"' EXIT
 
 export PATH="$tests/stubs:$PATH"
 export HOST_pve=root@fake-host SOCK_pve=$scratch/fake.sock
@@ -50,6 +50,16 @@ check() {  # desc command... — plain file assertions
     else
         fail=$((fail+1)); printf 'FAIL  %s\n' "$desc"
     fi
+}
+
+# ast runs get an isolated world: HOME/TMPDIR into scratch (session workdir
+# and .ast-tmp land there), a stub tmux state dir, and an explicit state file.
+ast_env=(HOME="$scratch" TMPDIR="$scratch" FAKE_TMUX_DIR="$scratch/tmux"
+         AST_STATE_FILE="$scratch/ast-state")
+try_ast() { try "${ast_env[@]}" "$root/bin/ast" "$@"; }
+try_to() {  # stdout -> file $1, stderr -> OUT, RC: try_to <file> VAR=... cmd...
+    local f=$1; shift
+    OUT=$( { env "$@" >"$f"; } 2>&1 ); RC=$?
 }
 
 echo "== syntax =="
@@ -235,6 +245,127 @@ want_rc 'VM pull cut by the agent cap must fail, not lie' 1
 want_has 'size mismatch is reported' 'SIZE MISMATCH'
 check 'the short file is still visible on disk for inspection' test -f "$scratch/blob-cut.bin"
 check 'it really is short (the failure is honest)' test "$(wc -c < "$scratch/blob-cut.bin")" = 100
+
+echo
+echo "== ast: usage guards =="
+try "$root/bin/ast";                     want_rc 'ast: no arguments' 2
+try "$root/bin/ast" ls -l;               want_rc 'ast: separate words instead of one payload' 2
+try_ast up extra;                        want_rc 'ast: up takes no extra arguments' 2
+try_ast --timeout x 'true';              want_rc 'ast: non-numeric --timeout' 2
+try_ast up -H 'bad name';                want_rc 'ast: bad target name' 2
+try_ast 'true';                          want_rc 'ast run with no session at all' 91
+try_ast attach;                          want_rc 'ast attach with no session' 91
+try_ast 'sleep 1 &';                     want_rc 'ast refuses trailing & before touching a session' 2
+try_ast 'echo hi |';                     want_rc 'ast refuses dangling |' 2
+try_ast 'echo hi\';                      want_rc 'ast refuses trailing backslash' 2
+
+echo
+echo "== ast: local session lifecycle =="
+try_ast up -H local
+want_rc 'ast up local' 0
+want_has 'up reports the session' 'session up on local'
+try_ast up -H local
+want_rc 'ast up again is idempotent' 0
+want_has 'second up says already up' 'already up'
+try_ast status
+want_rc 'ast status reports alive' 0
+want_has 'status shows target mode liveness' 'target=local mode=local alive=yes'
+
+echo
+echo "== ast: faithful streams, rc, and state that persists =="
+try_ast 'echo ast-hi'
+want_rc 'ast run in session' 0
+want_has 'ast stdout arrives' 'ast-hi'
+try_ast 'echo out-line; echo err-line >&2'
+want_rc 'ast streams cleanly' 0
+want_has 'ast stdout' 'out-line'
+want_has 'ast stderr arrives separately' 'err-line'
+try_ast '(exit 6)'
+want_rc 'subshell exit code passthrough, session survives' 6
+try_ast 'echo still-alive'
+want_rc 'session alive after (exit 6)' 0
+want_has 'post-subshell run works' 'still-alive'
+try_ast 'cd /etc'
+want_rc 'ast cd accepted' 0
+try_ast 'pwd'
+want_rc 'ast cwd carried over' 0
+want_has 'ast state: cwd is now /etc' '/etc'
+try_ast 'AST_PERSIST=kept'
+try_ast 'echo "val=$AST_PERSIST"'
+want_has 'ast state: variable carried over' 'val=kept'
+try_ast 'echo keep # trailing comment'
+want_rc 'ast survives # inside the payload' 0
+want_has '# did not eat the protocol' 'keep'
+try_ast "$(printf 'echo ml-one\necho ml-two\nfalse')"
+want_rc 'ast multi-line payload: rc of the last command' 1
+want_has 'ast multi-line line one captured' 'ml-one'
+want_has 'ast multi-line line two captured' 'ml-two'
+printf 'hello stdin\n' > "$scratch/ast-in.txt"
+try_ast 'cat' <"$scratch/ast-in.txt"
+want_rc 'ast stdin arrives' 0
+want_has 'ast stdin content' 'hello stdin'
+
+head -c 4096 /dev/urandom > "$scratch/astblob.bin"
+try_ast 'cat > "$HOME/ast-stored.bin"' <"$scratch/astblob.bin"
+want_rc 'ast stores 4 KiB binary from stdin' 0
+try_to "$scratch/ast-back.bin" "${ast_env[@]}" "$root/bin/ast" 'cat "$HOME/ast-stored.bin"'
+want_rc 'ast binary fetch exits 0' 0
+check 'ast binary fetch is byte exact (no command substitution in the path)' \
+    cmp -s "$scratch/astblob.bin" "$scratch/ast-back.bin"
+
+try_ast 'mkdir -p "$HOME/a s"; echo hi > "$HOME/a s/f"'
+want_rc 'ast: spaces inside payload paths' 0
+check 'ast: spaced file landed in the session world' test -f "$scratch/a s/f"
+try_ast "echo quoted > \"\$HOME/it's f\""
+want_rc "ast: single quote inside payload" 0
+check "ast: quoted file landed" test -f "$scratch/it's f"
+
+try_ast --timeout 1 'sleep 2'
+want_rc 'ast timeout exits 124' 124
+want_has 'timeout says Ctrl-C was sent' 'Ctrl-C'
+try_ast 'echo after-timeout'
+want_rc 'session survives a timeout' 0
+want_has 'post-timeout run works' 'after-timeout'
+
+echo
+echo "== ast: bare exit in a payload returns its code, then the session is gone =="
+try_ast 'echo out-line; echo err-line >&2; exit 4'
+want_rc 'payload exit code passthrough' 4
+want_has 'stdout from the exiting payload' 'out-line'
+want_has 'stderr from the exiting payload' 'err-line'
+try_ast 'echo back'
+want_rc 'session is gone after payload exit' 91
+try_ast up -H local
+want_rc 're-up after session death' 0
+try_ast down
+want_rc 'clean slate before the remote section' 0
+
+echo
+echo "== ast: remote target over the fake master =="
+try_ast up -H pve
+want_rc 'ast up remote (session through fake ssh -tt)' 0
+check 'state file records remote mode' grep -q '^mode=remote$' "$scratch/ast-state"
+try_ast 'echo remote-ok'
+want_rc 'ast run on remote target' 0
+want_has 'remote session output' 'remote-ok'
+try FAKE_SSH_DOWN=1 "${ast_env[@]}" "$root/bin/ast" 'echo x'
+want_rc 'remote run with a dead master is 90' 90
+try_ast 'cd /var/log'
+try_ast 'pwd'
+want_rc 'remote session keeps state' 0
+want_has 'remote state: cwd is /var/log' '/var/log'
+try_ast up -H local
+want_rc 'second target is refused while busy' 2
+want_has 'busy message says run ast down' 'ast down'
+try_ast down
+want_rc 'ast down ends the session' 0
+want_has 'down reports it' 'session ended'
+try_ast down
+want_rc 'ast down twice is fine' 0
+try_ast 'echo gone'
+want_rc 'ast run after down is 91' 91
+try_ast status
+want_rc 'status with no state fails' 1
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

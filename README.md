@@ -76,6 +76,7 @@ agent-shell-tools/
 ├── docs/patterns.md            recipes, and the panel traps this removes
 ├── docs/modules.md             how to add a command — one file, one entrypoint
 ├── docs/permissions.md         permission rules + payload-grammar hook wiring
+├── docs/far-side-rbac.md       phase C design: host-side sudo argv allowlist
 ├── docs/human-tests.md         checklist for verifying against a real host
 ├── plugins/opencode-permission-guard/  OpenCode grammar hook — the wildcard-hole net
 ├── tests/run-tests.sh          offline test suite against stub ssh/pct/qm/tmux

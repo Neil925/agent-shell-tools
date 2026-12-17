@@ -162,3 +162,6 @@ The live end-to-end harness (real prompts, auto-mode off) is Phase 5 — items
   *sequence* of individually clean payloads into an escalating story.
 - Verdicts are about *text*, not semantics: `cat /var/log/consent.txt` is a
   read of whatever that file happens to contain.
+- Far-side RBAC (phase C, designed in `docs/far-side-rbac.md`) is the hard
+  boundary under all of this; until it is built, `ast`/`pct`/`qm` run with
+  the human session's full authority.

@@ -137,9 +137,16 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
 ### Permission stack (live harness — auto-mode OFF)
 
 Preconditions: `Shared/opencode.jsonc` in place (draft shipped), plugin
-configured, `opencode service restart`, and the client switched OFF auto
+configured, config reloaded (`/reload`), and the client switched OFF auto
 mode. These items test the three layers end-to-end (see
 `docs/permissions.md`); run them in a session located at `Shared/`.
+
+**2026-12-16 bring-up on NeilDesktop (OpenCode v2.4.2):** stack merged into
+the global config (`~/.config/opencode/opencode.jsonc`), plugin loads with no
+`failed to load plugin`, offline suites green (171 bash + 18 grammar),
+`setup.sh` linked `~/.local/bin`, tmux 3.8a installed. Prompts confirmed
+firing on this host. Items 20–27 still need re-verification with auto-mode
+OFF; items 1–19 still need the real PVE host.
 
 **2026-12-17: all items PASS** in-container on v2.0.32 (target `local`,
 real tmux). Full evidence, corrections to 22/23, and OpenCode-side

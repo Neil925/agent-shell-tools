@@ -80,6 +80,7 @@ Per resource string it produces one verdict:
 |---------|------|--------|
 | `safe` | Session verbs (`ast up [-H t]`, `ast down/status`); tool calls whose payload parses strictly: every segment a read-only verb, no substitutions, redirections, backgrounding, newlines, `#`, or credential paths; local read commands | upgrades `ask` → `allow` (silence) |
 | `dirty` | Tool call fails the strict parse; destructive tokens (`sudo`, `rm`, `curl`, `bash`, …); write subcommands (`systemctl stop`, `git push`, `docker exec`, …); `find -exec`; credential paths (`~/.ssh`, `.env`, `*.pem`, …); substitution anywhere; `push`; `ast attach` | downgrades `allow` → `ask`, with the reason shown in the prompt |
+| `safe` (sed) | `sed` only through its script parser: `-n '1,20p'`, `s/x/y/`-style filtering whose script provably contains no `w`/`W`/`e` command | upgrades like any read |
 | `unknown` | Ordinary local commands the vocabulary doesn't cover | whatever the rules decided stands (`ask` stays `ask`) |
 
 Consequences worth internalizing:
@@ -127,8 +128,11 @@ deny rules in layer 1 carry the same commands regardless).
 
 - `push` (writes files), `ast attach` (a human action), `exit` payloads
 - any payload naming a credential path, even with `cat`
-- payloads the grammar can't parse, and verbs it doesn't know (`sed`, `env`,
+- payloads the grammar can't parse, and verbs it doesn't know (`env`,
   `export`, interactive tools…)
+- `sed -i` / `sed -f` (rewrites files, or runs a program we can't inspect),
+  and any sed script holding `w`, `W`, `e` (write-file, execute) or a shape
+  the script parser can't fully trace
 - `ping` without `-c` (would hang the session), `tail -f`, `docker logs -f`
 - raw `scp`/`sftp` (deny them in config too if you want them gone)
 

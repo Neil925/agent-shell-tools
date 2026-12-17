@@ -78,6 +78,26 @@ test("safe: local (non-tool) reads", () => {
     ].forEach(safe);
 });
 
+test("safe: sed filtering is read-only", () => {
+    ["sed -n '1,20p' f", "sed 's/foo/bar/' f", "sed -n 's/weird/wild/g' f",
+     "sed -n '/pattern/p' f", "sed -n 5p f", "sed -n '10p;15p' f",
+     "sed -E 's/([0-9]+)/X/g' f", "sed 'y/abc/xyz/' f",
+     "sed -e '1p' -e '2d' f",
+     "sed -n 's/a b/c d/p' welcome.txt", // filenames are data, not scripts
+     "grep x f | sed -n '1,5p'",
+    ].forEach(safe);
+});
+
+test("bypass: sed write and exec paths are never safe", () => {
+    ["sed -i 's/a/b/' f", "sed -ni 's/a/b/' f", "sed --in-place 's/a/b/' f",
+     "sed -f prog.sed f", "sed '1w /tmp/x' f", "sed -n 'w /etc/passwd' f",
+     "sed 'e touch /tmp/pwned' f", "sed 's/a/b/e' f",
+     "sed -n 'a hello world' f",           // text command holding w: fails closed
+     "ast 'sed -i s/x/y/ /etc/hosts'",     // payload side too
+     "ast 'sed \"1w /tmp/x\" f'",
+    ].forEach(notsafe);
+});
+
 test("safe: tool head with a read pipeline tail", () => {
     // the scanner normally splits pipes into separate resources, but a
     // single-resource form must still classify correctly

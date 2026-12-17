@@ -36,8 +36,8 @@ const DANGER_WORD = new Set([
     "sudo", "su", "doas", "runuser", "pkexec",
     "rm", "rmdir", "mv", "cp", "ln", "touch", "mkdir", "dd", "mkfs", "fdisk",
     "parted", "wipefs", "mkswap", "sgdisk", "truncate", "tee", "install",
-    "patch", "awk", // sed: common read-filter, kept OUT of danger — but absent
-                    // from VERB, so it is never auto-allowed either
+    "patch", "awk", // sed is in VERB but with a script parser (see sedSafe):
+                    // only truly read-only scripts are auto-allowed
     "shutdown", "reboot", "halt", "poweroff", "init", "telinit",
     "kill", "pkill", "killall",
     "chmod", "chown", "chgrp", "setfacl",
@@ -165,6 +165,7 @@ rule("zpool", { subs: ["status", "get", "list", "iostat"] });
 rule("apt", { subs: ["list", "policy", "show", "search"] });
 rule("apt-cache", { subs: ["show", "policy", "depends", "search"] });
 rule("dpkg", { subs: ["-l", "--list", "--status"] });
+rule("sed", { extra: (segs) => sedSafe(segs) });
 rule("pvesh", { subs: ["get"] });
 rule("pct", {
     // payload-side form is `pct <id> status`, local form `pct list`:
@@ -213,6 +214,64 @@ rule("git", {
         return true;
     },
 });
+
+// ---------------------------------------------------------------- sed parser
+// sed is read-only unless a flag rewrites files (-i/--in-place), loads a
+// program we cannot inspect (-f), or the script itself holds a command that
+// writes (w/W) or executes (e, or the s///e flag). The scan skips s/// and
+// y/// bodies, /regex/ addresses, and # comments, so ordinary filtering
+// (`sed -n '1,20p'`, `sed 's/weird/wild/g'`) never trips; anything the scan
+// cannot place fails closed. Only the script argument is inspected — plain
+// filenames after it are data, not programs.
+
+function sedProgramSafe(src) {
+    let i = 0;
+    const n = src.length;
+    const delim = (d) => { // one delimited section, including its delimiters
+        while (i < n) {
+            if (src[i] === "\\") { i += 2; continue; }
+            if (src[i] === d) { i++; return true; }
+            i++;
+        }
+        return false;
+    };
+    while (i < n) {
+        const c = src[i];
+        if ((c === "s" || c === "y") && i + 1 < n && !/[A-Za-z0-9_\s]/.test(src[i + 1])) {
+            i++;
+            const d = src[i++];
+            if (!delim(d) || !delim(d)) return false; // flags land in the scan
+            continue;
+        }
+        if (c === "/") { i++; if (!delim("/")) return false; continue; }
+        if (c === "#") { while (i < n && src[i] !== "\n") i++; continue; }
+        if (c === "w" || c === "W" || c === "e") return false;
+        i++;
+    }
+    return true;
+}
+
+function sedSafe(segs) {
+    let seenScript = false, eNext = false;
+    for (const t of segs.slice(1)) {
+        const w = t.w;
+        if (w.startsWith("--")) {
+            if (w.startsWith("--in-place")) return false;
+            continue;
+        }
+        if (w.startsWith("-")) {
+            if (/^-[A-Za-z]*[if]/.test(w)) return false; // -i in-place, -f program file
+            eNext = /^-[A-Za-z]*e/.test(w);
+            continue;
+        }
+        if (eNext || !seenScript) {
+            seenScript = true;
+            if (!sedProgramSafe(w)) return false;
+            eNext = false;
+        }
+    }
+    return true;
+}
 
 // ---------------------------------------------------------------- tokenizer
 // Quote-aware. Returns {segs, err, subst, newline}: segs is an array of

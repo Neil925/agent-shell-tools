@@ -35,6 +35,18 @@ for cmd in ast sshq pct qm push pull; do
     echo "linked       $bindir/$cmd"
 done
 
+# Also link /usr/local/bin when writable: non-login service shells (systemd
+# user services, containers) often lack ~/.local/bin on PATH, and permission
+# prompts show the command exactly as invoked, so the bare name should resolve
+# everywhere. It also keeps human approval prompts short ("ast 'uptime'")
+# instead of full paths.
+if [ -w /usr/local/bin ]; then
+    for cmd in ast sshq pct qm push pull; do
+        ln -sfn "$here/bin/$cmd" /usr/local/bin/$cmd
+    done
+    echo "linked       /usr/local/bin/<cmds>"
+fi
+
 if [ ! -f "$here/agent-shell-tools.conf" ]; then
     install -m 600 "$here/agent-shell-tools.conf.example" "$here/agent-shell-tools.conf"
     echo "config       EDIT THIS BEFORE USE: $here/agent-shell-tools.conf"

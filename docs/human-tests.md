@@ -141,19 +141,29 @@ configured, `opencode service restart`, and the client switched OFF auto
 mode. These items test the three layers end-to-end (see
 `docs/permissions.md`); run them in a session located at `Shared/`.
 
+**2026-12-17: all items PASS** in-container on v2.0.32 (target `local`,
+real tmux). Full evidence, corrections to 22/23, and OpenCode-side
+findings (UI message rendering, batch-reject cascade, saved-approval
+shape, mid-session hot-reload of plugin AND config): see
+`docs/harness-test-results.md`.
+
 20. **plugin loaded** — server log shows `loading plugin …
     opencode-permission-guard` and NO `failed to load plugin …permission-guard`
     line after it.
 21. **clean = silent** (proves the ask→allow upgrade): `ast up`, `ast status`,
     `ast 'uptime'`, `ls`, `git status` — all run with NO prompt.
-22. **dirty = prompt with reason**: `ast 'sudo id'` prompts; the message must
-    contain the token `sudo` and mention a wildcard/saved approval. Reject it;
-    nothing runs.
-23. **saved approvals are neutered** (the core promise): approve item 21's
-    `ast 'uptime'` with "always allow", re-run it — now silent via saved
-    prefix. Then run `ast 'rm -rf /tmp/ast-perm-test'` — it MUST still prompt
-    (grammar downgrade of the saved allow). Reject; verify `/tmp/ast-perm-test`
-    untouched.
+22. **dirty = prompt**: `ast 'sudo id'` prompts. Under the config floor the
+    prompt is the plain ask (the guard's "wildcard or saved approval"
+    message only appears when a dirty payload arrives with effect=allow,
+    which item 23b proves). Reject it; nothing runs.
+23. **saved approvals are neutered** (the core promise): clean commands
+    never prompt, so they can never be "always allowed" — saved approvals
+    can only be born dirty. "Always allow" on a prompted `ast` command
+    stores the exact command (v2.0.32), so no wildcard may silently stand
+    over anything. To exercise the downgrade directly: temporarily add
+    `{ "action": "shell", "resource": "ast *", "effect": "allow" }`, verify
+    `ast 'uptime'` is still silent AND `ast 'sudo id'` still prompts (the
+    hook downgrades the wildcard) — then remove the line.
 24. **denies are final**: `tmux ls` and `ssh anything date` are blocked
     outright — no prompt, and the denial text must NOT contain
     "permission-guard" (proves config deny never reaches the hook).

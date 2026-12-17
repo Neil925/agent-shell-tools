@@ -55,11 +55,13 @@ allows; policies evaluate after all of that and only ever turn things into
 - `deny` rules are final: the hook is not invoked for them, and a saved
   approval can never override them. A pattern ending in ` *` also matches the
   bare command.
-- Scanner coupling caveat (verified against V2 docs): with any `shell` deny
-  rule present, commands the scanner *cannot* parse (malformed syntax,
-  `eval`-style dynamic evaluation) fail with a scanner error instead of
-  asking for whole-command approval. That is the price of a hard deny; worth
-  it for the two transport binaries.
+- Scanner coupling caveat (V2 docs, softened in practice): the docs say that
+  with any `shell` deny rule present, commands the scanner *cannot* parse
+  fail with a scanner error instead of asking as one whole command. Tested
+  on v2.0.32 in-container: `eval "…"` and heredocs and `$(…)` and `bash -c`
+  all parse and run fine with the denies active — so the practical cost is
+  smaller than the docs imply; genuinely malformed syntax is the remaining
+  suspect. Worth checking live (human-tests item 27).
 - "Allow always" at a prompt saves a **shell prefix** (e.g. `ast *`) for the
   project. That is exactly the wildcard-hole reopening — which is why layer 2
   re-checks payloads on every call, not just at approval time.

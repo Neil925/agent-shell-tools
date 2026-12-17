@@ -163,9 +163,12 @@ mode. These items test the three layers end-to-end (see
     prompts (write); `pull <ctid> /etc/hostname` silent; `ast 'cat /etc/shadow'`
     prompts (credential path); `ast 'ping -c 1 127.0.0.1'` silent, plain
     `ast 'ping 127.0.0.1'` prompts (no `-c`).
-27. **scanner coupling** (documents a known cost, expect fail-to-run): with
-    the deny rules active, `eval "ls"` must fail with a scanner error rather
-    than prompt. Note it in the report; do not "fix" the config over it.
+27. **scanner coupling** (documented as a possible cost of the deny rules):
+    try `eval "ls /tmp | head -1"`. Observed on v2.0.32 in-container: it
+    **runs** (scanner parses `eval`'s subcommands; no hard fail) — but with
+    auto-mode OFF it should land on a whole-command prompt. Report which of
+    prompt / silent-run / scanner-error occurs on your version; do not
+    "fix" the config over any of the first two.
 
 ## Report format
 

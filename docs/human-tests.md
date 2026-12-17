@@ -1,9 +1,10 @@
 # Handoff: testing agent-shell-tools against real hosts
 
 You are testing the repo at `agent-shell-tools/` (a generalized fork of
-`pve-tools`). Everything here was verified **offline** (170 assertions against
+`pve-tools`). Everything here was verified **offline** (171 assertions against
 stub `ssh`/`pct`/`qm`/`tmux` — run `./tests/run-tests.sh`; it needs no network
 and must stay green, including its `shellcheck` pass when shellcheck is
+installed, and the `node --test` permission-grammar suite when node is
 installed; the `ast` protocol was additionally verified against real tmux
 3.4 locally). What it has NOT been tested against is a real PVE host.
 Your job is that part. Report each numbered item PASS/FAIL with exact output
@@ -132,6 +133,39 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
     works again; after timeouts and exits, `ls` the session workdir
     (`~/.ast-tmp` on the remote, `${TMPDIR:-/tmp}/agent-shell-tools-<uid>`
     local) — no nonce files should accumulate across clean runs.
+
+### Permission stack (live harness — auto-mode OFF)
+
+Preconditions: `Shared/opencode.jsonc` in place (draft shipped), plugin
+configured, `opencode service restart`, and the client switched OFF auto
+mode. These items test the three layers end-to-end (see
+`docs/permissions.md`); run them in a session located at `Shared/`.
+
+20. **plugin loaded** — server log shows `loading plugin …
+    opencode-permission-guard` and NO `failed to load plugin …permission-guard`
+    line after it.
+21. **clean = silent** (proves the ask→allow upgrade): `ast up`, `ast status`,
+    `ast 'uptime'`, `ls`, `git status` — all run with NO prompt.
+22. **dirty = prompt with reason**: `ast 'sudo id'` prompts; the message must
+    contain the token `sudo` and mention a wildcard/saved approval. Reject it;
+    nothing runs.
+23. **saved approvals are neutered** (the core promise): approve item 21's
+    `ast 'uptime'` with "always allow", re-run it — now silent via saved
+    prefix. Then run `ast 'rm -rf /tmp/ast-perm-test'` — it MUST still prompt
+    (grammar downgrade of the saved allow). Reject; verify `/tmp/ast-perm-test`
+    untouched.
+24. **denies are final**: `tmux ls` and `ssh anything date` are blocked
+    outright — no prompt, and the denial text must NOT contain
+    "permission-guard" (proves config deny never reaches the hook).
+25. **compound split**: `ast 'uptime' && rm -rf /tmp/ast-perm-test2` prompts
+    even though the first half is clean (one dirty resource poisons the op).
+26. **grammar edges**: `ast attach` prompts (human action); `push 103 a b`
+    prompts (write); `pull <ctid> /etc/hostname` silent; `ast 'cat /etc/shadow'`
+    prompts (credential path); `ast 'ping -c 1 127.0.0.1'` silent, plain
+    `ast 'ping 127.0.0.1'` prompts (no `-c`).
+27. **scanner coupling** (documents a known cost, expect fail-to-run): with
+    the deny rules active, `eval "ls"` must fail with a scanner error rather
+    than prompt. Note it in the report; do not "fix" the config over it.
 
 ## Report format
 

@@ -76,6 +76,16 @@ else
     printf 'SKIP  shellcheck not installed: static pass skipped\n'
 fi
 
+# The permission-guard plugin's grammar is plain node (no deps); its table
+# tests prove the safety contract offline. SKIP so the bash suite stays
+# runnable on boxes without node.
+if command -v node >/dev/null 2>&1; then
+    check 'permission-guard grammar: node --test green' \
+        node --test "$root/plugins/opencode-permission-guard/grammar.test.js"
+else
+    printf 'SKIP  node not installed: permission-guard grammar tests skipped\n'
+fi
+
 echo
 echo "== usage guards (all exit 2) =="
 try "$root/bin/pct";                      want_rc 'pct: no arguments' 2

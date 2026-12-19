@@ -530,6 +530,21 @@ want_rc 'session survives a timeout inside a context' 0
 want_has 'output after a context timeout' 'alive-in-ct'
 try_ctx out
 
+try_ctx in 103
+want_rc 'stack a frame for the re-up test' 0
+try_ctx up -H local
+want_rc 're-up on the live target succeeds' 0
+want_has 're-up clears stale frames' 'cleared 1 context frame'
+try_ctx contexts
+want_has 'after a re-up no frames remain' 'contexts=none'
+try_ctx in 103
+try_ctx in 104
+try_ctx up -H local
+want_rc 're-up clears a stack, not just one frame' 0
+want_has 'both frames counted as cleared' 'cleared 2 context frame(s)'
+try_ctx out
+want_rc 'nothing survived the re-up to pop' 2
+
 try_ast down
 want_rc 'down clears everything' 0
 try_ast up -H local

@@ -344,7 +344,17 @@ _ast_up() {
         local cur
         cur=$(_ast_state_get target) || cur=""
         if [ "$cur" = "$t" ]; then
-            printf 'ast: already up on %s (see: ast status)\n' "$t"
+            # `up` means a clean slate: a re-up on a live session resets
+            # session state, so stale frames go, same as a down/up cycle
+            # (human-tests F8).
+            local frames
+            frames=$(grep -c '[^[:space:]]' "$_ast_ctx" 2>/dev/null || true)
+            case $frames in
+                ''|0) printf 'ast: already up on %s (see: ast status)\n' "$t" ;;
+                *)
+                    rm -f "$_ast_ctx"
+                    printf 'ast: already up on %s — cleared %s context frame(s)\n' "$t" "$frames" ;;
+            esac
             exit 0
         fi
         printf 'ast: session is busy on target %s; run: ast down\n' "$cur" >&2

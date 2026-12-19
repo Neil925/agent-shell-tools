@@ -193,6 +193,7 @@ way: `ast in`, `ast su`, `ast ssh` push a **frame**, `ast out` pops the top one,
 ast in 103                      # every later call runs via pct exec 103
 ast su deploy                   # … as deploy, inside the container
 ast 'cd /srv/app && git pull'   # cwd is kept per frame, so the next call starts here
+ast contexts                    # contexts=ct:103 > su:deploy
 ast out                         # leaves the su frame; still container 103
 ast out                         # leaves the container; back in the session shell
 ast contexts                    # contexts=none (payloads run in the session shell)

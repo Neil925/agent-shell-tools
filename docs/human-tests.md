@@ -144,7 +144,7 @@ written. Items F1–F3 need the master open and a container with a second user.
 
 F1. **frame in, frame out** — `ast in 103` prints `context now container 103`;
     `ast 'id'` reports uid 0 and the GUEST hostname (not the host's);
-    `ast contexts` prints `contexts=container 103`. Then `ast out`, `ast 'id'`
+    `ast contexts` prints `contexts=ct:103`. Then `ast out`, `ast 'id'`
     → the host's uid and hostname again.
 
 F2. **stacked frame + per-frame cwd** — `ast in 103`, `ast su deploy`,

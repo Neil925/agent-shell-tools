@@ -177,9 +177,11 @@ F6. **ssh frame** — with a LOCAL session (`ast up -H local` or the default),
 
 F7. **timeout and residue inside a frame** — `ast --timeout 1 'sleep 30'` inside
     a frame: exit 124 with the Ctrl-C note, next call answers immediately; after
-    `ast out`/`ast down`, the session workdir holds no nonce files. The only
-    residue inside the guest should be `$HOME/.ast/d*.state` (one small `cd`
-    line per frame) — report anything else.
+    `ast out`/`ast down`, the session workdir holds no nonce files. Check the
+    workdir WITHOUT `ast` (e.g. `sshq 'ls -A …'`): an `ast` probe lists its own
+    in-flight plumbing and proves nothing. The only residue inside the guest
+    should be `$HOME/.ast/d*.state` (one small `cd` line per frame) — report
+    anything else.
 
 F8. **frames do not survive the session** — with a frame stacked, `ast down`
     then `ast up` → `ast contexts` says `contexts=none`; `ast up` on a session
@@ -211,14 +213,20 @@ History, kept where it was recorded:
   `../opencode-harness`; this repo's `tests/run-tests.sh` runs them from there.
 
 
-## Verified 2026-12-19 — live PVE (`pve` master open)
+## Verified 2026-12-19 — live PVE (`pve` master open), full F-run
 
 | item | result |
 |---|---|
-| F1 (in half) | PASS — `ast in 100` → `context now container 100 (every call runs via pct exec 100)`; `ast 'id'` → `uid=0(root)`, `ast 'hostname'` → `proxy`, `ast contexts` → `contexts=ct:100`, both silent |
-| F8 (up half) | PASS — `ast up -H pve` needed approval once, then reconnected; `ast status` silent after |
-| F1 (out half), F2–F5, F7 | pending — each needs one approval (the `su` switch, the bad-context probe, the interactive payload); deferred, not skipped |
+| F1 | PASS — both directions: `ast in 100` → `context now container 100`, `id` → `uid=0(root)`, `hostname` → guest name, `contexts=ct:100`; `ast out` → session shell, `hostname` → `pve`. Everything silent except the switch itself |
+| F2 | PASS — `ast in 104` + `ast su deploy` (test user created first, removed after): `contexts=ct:104 > su:deploy`, `id` → `uid=1000(deploy)`; `cd /tmp` survived between calls; `out` → root again, pwd `/root` — not `/tmp`: per-frame cwd; final `out` → host cwd untouched |
+| F3 | PASS ×3 — a `su` frame where the guest has no sudo: `… is not usable (probe failed, exit 127); context unchanged`, exit 1; `in 104` stacked inside `ct:104` nested to `pct exec 104 -- pct exec 104`, and the probe refused it for the same reason (no `pct` inside the guest); payloads kept working after both |
+| F4 | PASS — `ast 'pct enter 103'` and `ast 'bash'` as payloads each returned exit 0 promptly (EOF on the child's stdin); `echo ok` right after answered silent-and-fast — the pane was never hijacked |
+| F5 | PASS after fix `d0cb4e3` — inside a frame, `printf x | ast 'cat > f5proof'`: exit 2 with the exact note, and the payload did NOT run (fresh filename; `ls` shows absence). Outside a frame the bytes round-trip faithfully. The old code staged stdin remotely and tested the remote path with `-s` locally — the refusal was dead in remote mode, framed payloads ran with empty stdin. Suite now covers refusal + empty-stdin-not-refused |
+| F7 | PASS — `ast --timeout 1 'sleep 30'` inside a frame: exit 124 + Ctrl-C note within ~1s; the next call answered immediately; `sshq` (ast-free probe) shows the session workdir genuinely empty; guest residue only `$HOME/.ast/d1.state`, one `cd` line. Footnote found live: `ast 'ls'` on the workdir lists its OWN current call's plumbing — residue checks must not use `ast` itself |
+| F8 | PASS after fix `75f6fe3` — `in 104`, `ast down`, `ast up` → `contexts=none`; `ast up` on a live session now prints `already up on pve — cleared 1 context frame(s)` and does clear (it used to leave frames behind — the bug F8 exists to catch); suite covers clearing a 2-frame stack |
 | F6 | blocked — only `pve.sock` is open; `dhs` has no master to ride |
+
+Setup mutations (all reverted): `useradd -m -s /bin/bash deploy` in ct:104, then `userdel -r deploy`. Guest `d*.state` files are the documented allowed residue.
 
 ## Report format
 

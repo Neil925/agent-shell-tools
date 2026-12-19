@@ -211,6 +211,15 @@ History, kept where it was recorded:
   `../opencode-harness`; this repo's `tests/run-tests.sh` runs them from there.
 
 
+## Verified 2026-12-19 — live PVE (`pve` master open)
+
+| item | result |
+|---|---|
+| F1 (in half) | PASS — `ast in 100` → `context now container 100 (every call runs via pct exec 100)`; `ast 'id'` → `uid=0(root)`, `ast 'hostname'` → `proxy`, `ast contexts` → `contexts=ct:100`, both silent |
+| F8 (up half) | PASS — `ast up -H pve` needed approval once, then reconnected; `ast status` silent after |
+| F1 (out half), F2–F5, F7 | pending — each needs one approval (the `su` switch, the bad-context probe, the interactive payload); deferred, not skipped |
+| F6 | blocked — only `pve.sock` is open; `dhs` has no master to ride |
+
 ## Report format
 
 For each item: `PASS` or `FAIL` + the exact command + exact output. For item

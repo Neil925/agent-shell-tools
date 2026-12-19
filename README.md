@@ -135,6 +135,7 @@ The master survives until it is closed or the host reboots. Check with
 | Command | What it does |
 |---|---|
 | `ast up [-H t]` · `ast '<cmd>'` | runs `<cmd>` in a **persistent shell session** — `cd`, `export`, everything survives between calls; `down`/`status`/`attach` manage the session |
+| `ast in <ctid>` · `ast su <user>` · `ast ssh <t>` | every later payload runs inside that container, as that user, on that host — a **context frame**, stacked; `ast out` leaves one, `ast contexts` lists them |
 | `sshq [-H t] '<cmd>'` | runs `<cmd>` in a shell on the **host** |
 | `pct [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **container** |
 | `qm [-H t] <vmid> '<cmd>'` | runs `<cmd>` in a shell inside the **VM**, via the QEMU guest agent |
@@ -176,6 +177,47 @@ Two semantic edges worth knowing:
   says 91 and `ast up` restarts it.
 - **timeout** sends Ctrl-C into the session first — the running command dies,
   the session survives — then exits 124.
+
+And one that is not a bug: **an interactive child cannot hold the session**.
+`pct enter`, `sudo -i`, a bare `bash` — their stdin is the payload file, so they
+see EOF and exit, and a nested shell's files sit where the wrapper cannot read
+them. That is why context changes are verbs here, not children.
+
+## Changing context: `ast in`, `ast su`, `ast ssh`
+
+`cd` and `export` survive because the shell survives. Context survives the same
+way: `ast in`, `ast su`, `ast ssh` push a **frame**, `ast out` pops the top one,
+`ast contexts` lists the stack.
+
+```
+ast in 103                      # every later call runs via pct exec 103
+ast su deploy                   # … as deploy, inside the container
+ast 'cd /srv/app && git pull'   # cwd is kept per frame, so the next call starts here
+ast out                         # leaves the su frame; still container 103
+ast out                         # leaves the container; back in the session shell
+ast contexts                    # contexts=none (payloads run in the session shell)
+```
+
+Frames are plain argv hops — `sudo -iu deploy -- bash -s`, `pct exec 103 --
+sudo -iu deploy -- bash -s` — and the payload still arrives as a script on
+stdin, so no quoting is added or lost on the way through. Which means:
+
+- **the frame is proven when it is created.** `ast in 999`, a user with no
+  sudo, an unreachable host: the probe fails, the frame is dropped again, exit
+  1, `context unchanged`. A wrong id never leaves a stack that every later call
+  dies in.
+- **each frame keeps its own cwd** (a state file inside that context), and
+  leaving it does not touch the frame below.
+- **stdin data cannot reach a payload inside a frame** — stdin carries the
+  payload there — so `printf x | ast 'cat > f'` inside a frame is refused
+  (exit 2) instead of quietly writing nothing. Put the data in the command, or
+  `push` it.
+- Frames belong to the `ast` session only. `pct`/`qm`/`sshq`/`push`/`pull` still
+  name their own target, and `ast up`/`ast down` clear the stack.
+- `ast ssh <target>` from a **local** session goes through the human's control
+  socket (fail-closed, exit 90 without it). From a remote session there is no
+  socket on the session's host, so the hop rides that host's own ssh keys — and
+  `ast ssh` says so on stderr before it starts.
 
 `ast` needs `tmux` (the other five commands do not). And it is **ergonomics,
 not enforcement**: the session executes whatever payload it is handed. Safety
@@ -248,8 +290,8 @@ complete or not at all, and prints only mode and byte counts — never contents.
 | 91 | the `ast` session is down or gone (`ast up` to start, human re-opens the socket if the target is remote) |
 | 124 | `ast` payload exceeded its timeout; Ctrl-C was sent to the session first |
 | 3 | `ast` needs tmux and it is not installed |
-| 2 | usage error: bad flags, non-numeric VMID, unknown target, payloads ending in `&`, `\|` or `\` |
-| 1 | local failure (missing file, size mismatch, bad `--mode`, id is neither CT nor VM, guest agent down) |
+| 2 | usage error: bad flags, non-numeric VMID, unknown target, payloads ending in `&`, `\|` or `\`, stdin data inside a context |
+| 1 | local failure (missing file, size mismatch, bad `--mode`, id is neither CT nor VM, guest agent down, a context that failed its probe) |
 | other | the remote command's own status, passed through (for `qm`: the **guest's** status, decoded from the agent's JSON) |
 
 ## Not here, on purpose
@@ -257,10 +299,11 @@ complete or not at all, and prints only mode and byte counts — never contents.
 No connection handling, no credentials, no writes to Proxmox configuration.
 Changing a running stack stays a human decision; these commands make the
 human's typing cheaper, not optional. Interactive consoles (`qm terminal`,
-`pct console`, `su -`) stay outside too. The line `ast` does not cross: every
-call is still one **complete, reviewable command string** and output comes
-back as data, never as a screen to re-read. Nobody in this design types
-keystrokes into a pane and guesses what happened.
+`pct console`, `su -`) stay outside too — context changes go through `ast in`/
+`ast su`/`ast ssh` instead, which keep every call a complete command. The line
+`ast` does not cross: every call is still one **complete, reviewable command
+string** and output comes back as data, never as a screen to re-read. Nobody in
+this design types keystrokes into a pane and guesses what happened.
 
 ## Tests
 
@@ -270,6 +313,7 @@ argument guards, the exit-90 path, both transports' push/pull (including
 paths with spaces, single quotes and binary bytes), exit-code passthrough,
 the size-mismatch failure when the guest agent's output cap bites, the full
 `ast` protocol (streams, state, stdin, timeout, session death, remote target),
+context frames (the hop chain, per-frame cwd, probe failure, stdin refusal),
 and — when shellcheck is installed — a static pass over every script. For
 real-host checks see `docs/human-tests.md`.
 

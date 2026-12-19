@@ -35,6 +35,11 @@ while [ $# -gt 0 ] && [ "${1#-}" != "$1" ]; do
     esac
 done
 shift                       # <host>
-[ "${FAKE_SSH_DOWN:-0}" = 1 ] && exit 255
+# FAKE_SSH_DOWN kills the master too; this file fails only the command path, so
+# a hop can fail while the control master stays live.
+if [ "${FAKE_SSH_DOWN:-0}" = 1 ] || { [ -n "${FAKE_SSH_FAIL_FILE:-}" ] && [ -f "${FAKE_SSH_FAIL_FILE}" ]; }; then exit 255; fi
+if [ -n "${FAKE_ARGV_LOG:-}" ]; then
+    printf 'ssh host=%s cmd=%s\n' "$1" "$*" >>"$FAKE_ARGV_LOG"
+fi
 bash -c "$*"
 exit $?

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# fake sudo — offline stand-in for the real sudo, for ast's user frame only.
+# Understands exactly one form:  sudo -iu <user> -- <command...>
+#
+# The "user" is not switched (the guest is the local filesystem); instead
+# FAKE_WHOAMI is exported, so a payload can prove which hop it ran through.
+# $FAKE_ARGV_LOG records every call, so a test can show the chain really is
+# built. FAKE_SUDO_FAIL=1 makes it fail like a sudo that needs a password.
+case ${1:-} in
+    -iu)
+        user=${2:-}
+        shift 2
+        [ "${1:-}" = "--" ] || { printf 'fake sudo: expected --\n' >&2; exit 2; }
+        shift
+        if [ -n "${FAKE_ARGV_LOG:-}" ]; then
+            printf 'sudo -iu %s -- %s\n' "$user" "$*" >>"$FAKE_ARGV_LOG"
+        fi
+        if [ "${FAKE_SUDO_FAIL:-0}" = 1 ] || { [ -n "${FAKE_SUDO_FAIL_FILE:-}" ] && [ -f "${FAKE_SUDO_FAIL_FILE}" ]; }; then
+            printf 'sudo: a password is required\n' >&2
+            exit 1
+        fi
+        export FAKE_WHOAMI=${user:-unknown}
+        exec "$@"
+        ;;
+    *)
+        printf 'fake sudo: unexpected args: %s\n' "$*" >&2
+        exit 127
+        ;;
+esac

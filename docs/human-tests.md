@@ -1,7 +1,7 @@
 # Handoff: testing agent-shell-tools against real hosts
 
 You are testing the repo at `agent-shell-tools/` (a generalized fork of
-`pve-tools`). Everything here was verified **offline** (171 assertions against
+`pve-tools`). Everything here was verified **offline** (249 assertions against
 stub `ssh`/`pct`/`qm`/`tmux` — run `./tests/run-tests.sh`; it needs no network
 and must stay green, including its `shellcheck` pass when shellcheck is
 installed, and the `node --test` permission-grammar suite when node is
@@ -133,6 +133,58 @@ Record up front: `pveversion`, `perl -v` (on the PVE host), `bash --version`
     works again; after timeouts and exits, `ls` the session workdir
     (`~/.ast-tmp` on the remote, `${TMPDIR:-/tmp}/agent-shell-tools-<uid>`
     local) — no nonce files should accumulate across clean runs.
+
+### Context frames (issue #12 — the offline suite cannot prove these)
+
+`ast in <ctid>` / `ast su <user>` / `ast ssh <target>` stack a hop in front of
+every later payload; `ast out` pops one. Stubs prove the argv chain and the
+guards; only a real host proves the chain works through a live `pct exec`, a
+real `sudo -iu`, and that a container's filesystem is really the one being
+written. Items F1–F3 need the master open and a container with a second user.
+
+F1. **frame in, frame out** — `ast in 103` prints `context now container 103`;
+    `ast 'id'` reports uid 0 and the GUEST hostname (not the host's);
+    `ast contexts` prints `contexts=container 103`. Then `ast out`, `ast 'id'`
+    → the host's uid and hostname again.
+
+F2. **stacked frame + per-frame cwd** — `ast in 103`, `ast su deploy`,
+    `ast 'id'` → `uid=…(deploy)` inside the guest; `ast 'cd /tmp'` then
+    `ast pwd` → `/tmp` (cwd survives between calls inside a frame);
+    `ast out` → `ast 'id'` is root in the guest again, `ast pwd` is NOT `/tmp`
+    (each frame keeps its own directory); `ast out` → session shell, and the
+    host cwd is whatever it was before the frames.
+
+F3. **bad context fails where it is created** — `ast in 999` (or `ast su
+    nosuchuser`) prints `… is not usable (probe failed, exit N); context
+    unchanged`, exits 1, `ast contexts` shows nothing new, and the next
+    `ast 'id'` works as if nothing happened. Nothing later should ever inherit a
+    broken frame.
+
+F4. **interactive child, no hang** — `ast 'sudo -iu deploy'` and, on the host,
+    `pct enter 103` as a payload: each must return promptly (EOF on the payload's
+    stdin), never hang, never leave the pane sitting at a foreign prompt. If the
+    pane DOES end up inside a shell, `ast 'echo ok'` must still answer — report
+    otherwise, that is the bug this item exists to catch.
+
+F5. **stdin data inside a frame** — `printf x | ast 'cat > /tmp/f'` inside a
+    frame exits 2 with the "stdin data cannot reach a payload inside a context"
+    note and does NOT create `/tmp/f`; the same call after `ast out` writes it.
+
+F6. **ssh frame** — with a LOCAL session (`ast up -H local` or the default),
+    `ast ssh pve` rides the human's control socket and `ast 'hostname'` prints
+    the PVE host; from a REMOTE session it must first print the note that the
+    hop uses the session host's own ssh keys. `ast ssh nosuchtarget` → exit 2.
+
+F7. **timeout and residue inside a frame** — `ast --timeout 1 'sleep 30'` inside
+    a frame: exit 124 with the Ctrl-C note, next call answers immediately; after
+    `ast out`/`ast down`, the session workdir holds no nonce files. The only
+    residue inside the guest should be `$HOME/.ast/d*.state` (one small `cd`
+    line per frame) — report anything else.
+
+F8. **frames do not survive the session** — with a frame stacked, `ast down`
+    then `ast up` → `ast contexts` says `contexts=none`; `ast up` on a session
+    that already has frames clears them too.
+
 
 ### Permission stack (live harness)
 

@@ -117,6 +117,31 @@ ast 'test -f /tmp/x' && echo arrived
 A human can watch the whole transcript live: `ast attach` (detach: Ctrl-B
 then D). `ast status` shows target, liveness and the session's cwd.
 
+## Step inside a container, or into another account
+
+A build that has to run as a non-root user, three directories deep, should not
+repeat `cd` and `sudo` on every call:
+
+```
+ast up -H pve
+ast in 103                        # every later call: pct exec 103
+ast su deploy                     # … as deploy
+ast 'cd /srv/app'
+ast 'git pull --ff-only'          # same user, same directory
+ast --timeout 600 'npm ci && npm run build'
+ast out                           # leave the su frame: still container 103
+ast 'systemctl restart app'       # as the session user, so root
+ast out                           # back in the session shell
+```
+
+`ast contexts` prints the stack, so a review card reading `ast 'id'` can be read
+knowing where it runs. A frame that cannot work fails where it is created:
+`ast in 999` prints `probe failed, exit N; context unchanged`, so a typo costs
+one call instead of a session full of confusing errors.
+
+Data does not ride through a frame — stdin carries the payload there. Stage the
+file and push it: `push 103 stage/app.env /srv/app/.env --mode 0600`.
+
 ## Read-only against a running stack, writes by a human
 
 Reviewing another container is safe and routine:

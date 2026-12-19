@@ -380,5 +380,184 @@ want_rc 'ast run after down is 91' 91
 try_ast status
 want_rc 'status with no state fails' 1
 
+echo
+echo "== ast: context frames — where a payload runs (issue #12) =="
+# The stubs log every hop they receive, which is how these tests prove a payload
+# really ran through `pct exec` / `sudo -iu` / `ssh` rather than in the pane. The
+# env belongs to the SESSION, so the session is started with it; failure is
+# flipped by flag file, because a later call cannot change the pane's env.
+ctx_env=("${ast_env[@]}" FAKE_ARGV_LOG="$scratch/ctx-log"
+         FAKE_PCT_FAIL_FILE="$scratch/pct-fail"
+         FAKE_SUDO_FAIL_FILE="$scratch/sudo-fail"
+         FAKE_SSH_FAIL_FILE="$scratch/ssh-fail")
+try_ctx() { try "${ctx_env[@]}" "$root/bin/ast" "$@"; }
+
+try_ctx contexts
+want_rc 'contexts with no session is a harmless question' 0
+want_has 'no contexts yet' 'contexts=none'
+try_ctx in
+want_rc 'ast in with no id is usage' 2
+try_ctx in abc
+want_rc 'ast in wants a numeric container id' 2
+try_ctx in 103
+want_rc 'ast in with no session is 91' 91
+try_ctx su 'bad user!'
+want_rc 'ast su rejects a non-username' 2
+try_ctx out
+want_rc 'ast out with no session has nothing to leave' 2
+
+try_ctx up -H local
+want_rc 'a session for the context tests' 0
+try_ctx ssh 'bad name'
+want_rc 'ast ssh rejects a bad target name' 2
+try_ctx ssh nosuchtarget
+want_rc 'ast ssh rejects an unknown target' 2
+try_ast 'cd /etc'
+try_ctx 'echo no-context'
+want_rc 'payload with no frame runs in the session shell' 0
+want_has 'no-frame payload output' 'no-context'
+
+try_ctx in 103
+want_rc 'ast in 103 succeeds' 0
+want_has 'in says what the context is now' 'container 103'
+check 'the frame really hops through pct exec' \
+    grep -qF 'pct exec 103 -- bash -s' "$scratch/ctx-log"
+try_ctx contexts
+want_has 'contexts lists the frame' 'ct:103'
+try_ast status
+want_has 'status shows the context stack' 'contexts=ct:103'
+
+try_ctx 'echo in-ct; cd /var/log'
+want_rc 'payload inside a context succeeds' 0
+want_has 'output from inside the context' 'in-ct'
+try_ctx 'pwd'
+want_rc 'cwd question inside the context' 0
+want_has 'cwd persists across calls INSIDE the context' '/var/log'
+try_ctx 'echo ctx-out; echo ctx-err >&2'
+want_rc 'out and err inside a context' 0
+want_has 'stdout through the hop' 'ctx-out'
+want_has 'stderr through the hop' 'ctx-err'
+try_ctx 'echo ctx-rc; exit 7'
+want_rc 'rc round-trips through the hop' 7
+want_has 'stdout before the exit' 'ctx-rc'
+try_ctx 'echo keep # a comment inside'
+want_rc '# inside a payload still works in a context' 0
+want_has '# did not eat anything' 'keep'
+try_ctx "$(printf 'echo c-one\necho c-two\nfalse')"
+want_rc 'multi-line payload inside a context' 1
+want_has 'multi-line one inside a context' 'c-one'
+want_has 'multi-line two inside a context' 'c-two'
+try_ctx 'cat' <"$scratch/ast-in.txt"
+want_rc 'stdin data is refused inside a context' 2
+want_has 'refusal explains why and gives the way out' 'stdin data cannot reach'
+
+printf '' >"$scratch/ctx-log"
+try_ctx su deploy
+want_rc 'ast su pushes a second frame' 0
+want_has 'su says what the context is now' 'user deploy'
+try_ctx contexts
+want_has 'the stack shows both frames, innermost last' 'ct:103 > su:deploy'
+check 'the chain nests: sudo inside pct exec' \
+    grep -qF 'pct exec 103 -- sudo -iu deploy -- bash -s' "$scratch/ctx-log"
+try_ctx 'echo who=$FAKE_WHOAMI'
+want_rc 'nested payload ran through the sudo hop' 0
+want_has 'payload really ran as the framed user' 'who=deploy'
+try_ctx 'cd /tmp; echo d2'
+try_ctx pwd
+want_has 'inner frame keeps its own cwd' '/tmp'
+try_ctx out
+want_rc 'ast out pops one frame' 0
+want_has 'out names what was left' 'left user deploy'
+try_ctx pwd
+want_has 'outer frame still has its own cwd (per-frame state)' '/var/log'
+try_ctx out
+want_rc 'ast out returns to the session shell' 0
+want_has 'out says it is back in the session shell' 'session shell'
+try_ctx out
+want_rc 'ast out with no context left is usage' 2
+try_ast pwd
+want_rc 'the session shell is unchanged by contexts' 0
+want_has 'session cwd survived the frames' '/etc'
+
+touch "$scratch/pct-fail"
+try_ctx in 103
+want_rc 'a frame that cannot run is refused' 1
+want_has 'refused frame explains the probe failed' 'not usable'
+try_ctx contexts
+want_has 'refused frame left nothing behind' 'contexts=none'
+rm -f "$scratch/pct-fail"
+try_ctx 'echo after-refused'
+want_rc 'session still works after a refused frame' 0
+want_has 'output after a refused frame' 'after-refused'
+
+try_ctx in 103
+want_rc 'retry the frame with a working pct' 0
+touch "$scratch/sudo-fail"
+try_ctx su someone
+want_rc 'a sudo frame needing a password is refused' 1
+want_has 'refused sudo frame names the probe' 'not usable'
+rm -f "$scratch/sudo-fail"
+try_ctx contexts
+want_has 'refused sudo frame left only the ct frame' 'ct:103'
+touch "$scratch/ssh-fail"
+try_ctx ssh pve
+want_rc 'an ssh frame to an unreachable host is refused' 1
+rm -f "$scratch/ssh-fail"
+try_ctx contexts
+want_has 'refused ssh frame left only the ct frame' 'ct:103'
+try_ctx out
+want_rc 'clean up the ct frame' 0
+
+try_ctx ssh pve
+want_rc 'ast ssh pushes a host frame (local session, control socket)' 0
+want_has 'ssh frame names the host' 'root@fake-host'
+check 'the host hop runs bash -s over the socket' \
+    grep -qE 'cmd=bash -s' "$scratch/ctx-log"
+try_ctx 'echo on-host'
+want_rc 'payload runs on the framed host' 0
+want_has 'output from the host hop' 'on-host'
+try_ctx out
+want_rc 'leave the host frame' 0
+
+try_ctx in 103
+try_ctx --timeout 1 'sleep 2'
+want_rc 'timeout inside a context is 124' 124
+try_ctx 'echo alive-in-ct'
+want_rc 'session survives a timeout inside a context' 0
+want_has 'output after a context timeout' 'alive-in-ct'
+try_ctx out
+
+try_ast down
+want_rc 'down clears everything' 0
+try_ast up -H local
+want_rc 'a fresh session starts clean' 0
+try_ctx contexts
+want_has 'contexts do not survive a session restart' 'contexts=none'
+wd_now=$(sed -n 's/^wd=//p' "$scratch/ast-state" | head -n1)
+# Hygiene, two separate promises. A timed-out payload writes its marker AFTER
+# the wrapper gave up, so a stale file can survive — creating a session sweeps
+# anything older than 10 minutes. And a clean run must leave nothing of its own.
+: >"$wd_now/stale.rc"
+touch -d '20 minutes ago' "$wd_now/stale.rc" 2>/dev/null || true
+try_ast down
+want_rc 'down before the hygiene checks' 0
+try_ctx up -H local
+want_rc 'a new session starts' 0
+check 'a new session sweeps a stale marker from an abandoned run' \
+    test ! -e "$wd_now/stale.rc"
+try_ctx 'echo before-snapshot'
+ls -A "$wd_now" | sort >"$scratch/wd-before"
+try_ctx 'echo clean-a'
+try_ctx in 103
+try_ctx 'echo clean-b'
+try_ctx su deploy
+try_ctx 'echo clean-c'
+try_ctx out
+try_ctx out
+ls -A "$wd_now" | sort >"$scratch/wd-after"
+check 'clean runs leave no nonce files or payload scripts behind' \
+    cmp -s "$scratch/wd-before" "$scratch/wd-after"
+try_ast down
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

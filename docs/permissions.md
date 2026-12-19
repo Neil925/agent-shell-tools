@@ -33,9 +33,11 @@ a control socket the human opened, not through the shell tool.
 
 | invocation | verdict | note |
 |---|---|---|
-| `ast status`, `ast down` | allow | read-only / cleanup only |
+| `ast status`, `ast down`, `ast out`, `ast contexts` | allow | read-only, or one step back |
 | `ast up` | ask | opens a session on another machine; dirty, so no wildcard silences it |
+| `ast in <ctid>`, `ast su <user>`, `ast ssh <t>` | ask | every later payload runs there; dirty, so no saved approval silences the switch |
 | `ast attach` | ask | a human takes the pane |
+| `pct`/`qm <id> enter`, a payload that starts a shell | ask | an interactive child sees EOF; the reason names the frame verbs |
 | `ast '<cmd>'`, `sshq '<cmd>'`, `pct`/`qm <id> '<cmd>'` | verdict of `<cmd>` | the payload is what gets judged |
 | `push …` | ask | always a write |
 | `pull <id> <path>` | verdict of the read | silent for ordinary paths |
@@ -43,6 +45,11 @@ a control socket the human opened, not through the shell tool.
 Payloads are stricter than bare commands on purpose: they are re-parsed inside a
 live session, so `$`, newlines and `#` are banned there, and a secret path in a
 payload (`/etc/shadow`, `~/.ssh/*`) is always dirty.
+
+A frame does not change any verdict. After `ast in 103`, `ast 'rm -rf /'` is as
+dirty as it was on the host. What it changes is where the payload runs, which the
+card cannot show — so the switch itself asks, and `ast contexts` is the first
+thing to check in a session you did not set up.
 
 ## Always asks
 

@@ -11,11 +11,16 @@ case ${1:-} in
         esac
         ;;
     exec)
+        if [ -n "${FAKE_ARGV_LOG:-}" ]; then
+            printf 'pct %s\n' "$*" >>"$FAKE_ARGV_LOG"
+        fi
         shift          # drop 'exec'
         shift          # drop vmid
         [ "${1:-}" = -- ] || { printf 'fake pct: expected --\n' >&2; exit 2; }
         shift          # drop --
-        if [ "${FAKE_PCT_FAIL:-0}" = 1 ]; then
+        # A flag FILE, not only an env var: the pane's environment is fixed when
+        # the session starts, so a mid-session test must flip failure by file.
+        if [ "${FAKE_PCT_FAIL:-0}" = 1 ] || { [ -n "${FAKE_PCT_FAIL_FILE:-}" ] && [ -f "${FAKE_PCT_FAIL_FILE}" ]; }; then
             printf 'pct exec failed: container is not running\n' >&2
             exit 3
         fi

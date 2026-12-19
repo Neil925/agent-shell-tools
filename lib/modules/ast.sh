@@ -460,23 +460,35 @@ _ast_run() { # $1=payload $2=timeout-seconds — needs a live session + state
 
     n=a$$-$RANDOM
     depth=$(_ast_ctx_depth)
+    local _ast_stdin=""
     if [ ! -t 0 ]; then
-        # The payload's own input, captured before anything else: inside a
-        # context stdin carries the payload SCRIPT, so data cannot ride along.
-        if [ "$mode" = local ]; then
-            cat >"$wd/$n.in"
-        else
-            sock_ssh "cat >$(rq "$wd/$n.in")"
+        # The payload's own input, captured LOCALLY first: that is the only
+        # place its presence can be tested. The remote path used to stage it
+        # straight to $wd/$n.in and test that path with -s from here — but the
+        # path is on the session host, so the test was always false and a
+        # framed payload ran with empty stdin instead of refusing (F5 found
+        # this live).
+        _ast_stdin=$(mktemp "${TMPDIR:-/tmp}/ast-stdin.XXXXXX") || {
+            printf 'ast: cannot create a temp file for stdin\n' >&2; exit 1; }
+        cat >"$_ast_stdin"
+        if [ "$depth" -gt 0 ] && [ -s "$_ast_stdin" ]; then
+            rm -f "$_ast_stdin"
+            printf 'ast: stdin data cannot reach a payload inside a context — stdin carries the payload there. Put the data in the command itself, or: ast out\n' >&2
+            exit 2
         fi
+        if [ "$depth" -eq 0 ]; then
+            # No frame: stdin must ride along with the payload, faithfully.
+            if [ "$mode" = local ]; then
+                cat "$_ast_stdin" >"$wd/$n.in"
+            else
+                sock_ssh "cat >$(rq "$wd/$n.in")" <"$_ast_stdin"
+            fi
+        fi
+        rm -f "$_ast_stdin"
     fi
 
     local body="" redirect="" script="$wd/$n.sh"
     if [ "$depth" -gt 0 ]; then
-        if [ ! -t 0 ] && [ -s "$wd/$n.in" ]; then
-            _ast_rm "$mode" "$wd/$n.out" "$wd/$n.err" "$wd/$n.in"
-            printf 'ast: stdin data cannot reach a payload inside a context — stdin carries the payload there. Put the data in the command itself, or: ast out\n' >&2
-            exit 2
-        fi
         # The script is written on the SESSION host and its bytes flow through
         # the chain into the innermost shell: no quoting per hop, and the
         # payload can still contain '#', quotes and newlines.

@@ -35,7 +35,7 @@ want_rc() {  # desc expected
 }
 
 want_has() {  # desc substring
-    if printf '%s' "$OUT" | grep -qF -- "$2"; then
+    if grep -qF -- "$2" <<<"$OUT"; then   # herestring, not a pipe: SC2337 race
         pass=$((pass+1)); printf 'ok    %-62s matched %s\n' "$1" "[$2]"
     else
         fail=$((fail+1))
@@ -450,6 +450,9 @@ want_has 'multi-line two inside a context' 'c-two'
 try_ctx 'cat' <"$scratch/ast-in.txt"
 want_rc 'stdin data is refused inside a context' 2
 want_has 'refusal explains why and gives the way out' 'stdin data cannot reach'
+try_ctx 'echo empty-ok' </dev/null
+want_rc 'EMPTY stdin inside a frame is not refused' 0
+want_has 'empty stdin still runs the payload' 'empty-ok'
 
 printf '' >"$scratch/ctx-log"
 try_ctx su deploy

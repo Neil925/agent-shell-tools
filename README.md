@@ -75,13 +75,16 @@ agent-shell-tools/
 ├── bin/{ast,sshq,pct,qm,push,pull}  three lines each: load core, load module, run
 ├── docs/patterns.md            recipes, and the panel traps this removes
 ├── docs/modules.md             how to add a command — one file, one entrypoint
-├── docs/permissions.md         permission rules + payload-grammar hook wiring
+├── docs/permissions.md         what the permission layer lets these tools run
 ├── docs/far-side-rbac.md       phase C design: host-side sudo argv allowlist
 ├── docs/human-tests.md         checklist for verifying against a real host
-├── plugins/opencode-permission-guard/  OpenCode grammar hook — the wildcard-hole net
 ├── tests/run-tests.sh          offline test suite against stub ssh/pct/qm/tmux
 └── stage/                      files being pushed in — gitignored, created on setup
 ```
+
+The OpenCode side — payload grammar, permission modes, the global config — is a
+sibling repo: `../opencode-harness` (`Neil925/opencode-harness`). It guards the
+commands above; `tests/run-tests.sh` runs its suites when that checkout exists.
 
 ## Setup
 

@@ -1,5 +1,10 @@
 # Live harness results — permission guard, Phase 5 (items 20–27)
 
+Recorded 2026-12-17, when the guard lived in this repo. It now lives in
+`../opencode-harness`; two verdicts have changed since (see
+`docs/human-tests.md`): `ast up` now asks, and plain `curl`/`wget` GETs are
+silent on a flag allow-list.
+
 Environment: ephemeral container, OpenCode v2.0.32, server run `bc89bd4f`
 (after `opencode service restart` with auto-mode OFF), guard plugin loaded
 from the workspace draft config (`/home/neil/Source/Shared/opencode.jsonc`),

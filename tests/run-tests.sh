@@ -76,14 +76,17 @@ else
     printf 'SKIP  shellcheck not installed: static pass skipped\n'
 fi
 
-# The permission-guard plugin's grammar is plain node (no deps); its table
-# tests prove the safety contract offline. SKIP so the bash suite stays
-# runnable on boxes without node.
-if command -v node >/dev/null 2>&1; then
-    check 'permission-guard grammar: node --test green' \
-        node --test "$root/plugins/opencode-permission-guard/grammar.test.js"
+# The grammar and the permission modes live in the sibling opencode-harness
+# repo (this repo's tools are what they guard). Plain node, no deps. SKIP so
+# the bash suite stays runnable on boxes without node or without that checkout.
+GUARD="$root/../opencode-harness/plugins/permission-guard"
+if ! command -v node >/dev/null 2>&1; then
+    printf 'SKIP  node not installed: permission-guard tests skipped\n'
+elif [[ -d "$GUARD" ]]; then
+    check 'permission-guard: node --test green' node --test "$GUARD"
+    check 'permission-guard: fuzz finds no crash' node "$GUARD/fuzz.js"
 else
-    printf 'SKIP  node not installed: permission-guard grammar tests skipped\n'
+    printf 'SKIP  %s not checked out: permission-guard tests skipped\n' "$GUARD"
 fi
 
 echo
